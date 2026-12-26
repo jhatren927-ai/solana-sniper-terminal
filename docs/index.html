@@ -11,7 +11,7 @@
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" type="image/svg+xml" href="./icon.svg" />
   <link rel="apple-touch-icon" href="./apple-touch-icon.png" />
-  <link rel="stylesheet" href="./styles.css?v=20261226b" />
+  <link rel="stylesheet" href="./styles.css?v=20261226c" />
 </head>
 <body>
   <header class="topbar">
@@ -110,16 +110,20 @@
             </div>
             <div class="chart-controls">
               <div class="seg-toggle" role="group" aria-label="Chart Type">
-                <button class="seg-btn active" data-chart-mode="dex">Live Candlesticks</button>
-                <button class="seg-btn" data-chart-mode="ticks">Live Tick Line</button>
+                <button class="seg-btn active" data-chart-mode="dex">Live Chart</button>
+                <button class="seg-btn" data-chart-mode="ticks">Tick Line</button>
+                <button class="seg-btn" data-chart-mode="bubblemaps">Bubblemaps</button>
               </div>
               <div class="chart-links">
                 <a class="ext-link" id="chart-link-dex" href="#" target="_blank" rel="noopener">DexScreener</a>
+                <a class="ext-link" id="chart-link-bubble" href="#" target="_blank" rel="noopener">Bubblemaps</a>
                 <a class="ext-link" id="chart-link-pump" href="#" target="_blank" rel="noopener">Pump.fun</a>
                 <a class="ext-link" id="chart-link-sol" href="#" target="_blank" rel="noopener">Solscan</a>
               </div>
             </div>
           </div>
+
+          <div class="thesis-bar" id="chart-thesis-bar" hidden></div>
 
           <div class="chart-stage" id="chart-stage">
             <iframe
@@ -128,6 +132,14 @@
               title="Live Token Candlestick Chart"
               loading="eager"
               allow="clipboard-write"
+            ></iframe>
+            <iframe
+              id="bubble-iframe"
+              class="dex-iframe"
+              title="Bubblemaps Holder Cluster Map"
+              loading="lazy"
+              allow="clipboard-write"
+              hidden
             ></iframe>
             <div id="tick-chart-wrap" class="tick-chart-wrap" hidden>
               <canvas id="tick-canvas" class="tick-canvas"></canvas>
@@ -237,6 +249,6 @@
   </main>
 
   <div id="toast" class="toast" hidden></div>
-  <script src="./app.js?v=20261226b"></script>
+  <script src="./app.js?v=20261226c"></script>
 </body>
 </html>

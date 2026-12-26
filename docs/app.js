@@ -60,8 +60,9 @@
     lastSyncMs: 0,
     lastPriceMs: 0,
     selectedMint: null,
-    chartMode: "dex", // "dex" | "ticks"
+    chartMode: "dex", // "dex" | "ticks" | "bubblemaps"
     iframeMint: null,
+    bubbleMint: null,
     livePrices: new Map(),      // mint -> { priceUsd, mcapUsd, liquidityUsd, vol5m, ts, source }
     tickHistory: new Map(),     // mint -> [{ tsMs, price }]
     marketFeed: new Map(),      // mint -> { mint, symbol, stage, priceUsd, mcapUsd, liquidityUsd, vol5m, ts }
@@ -600,7 +601,8 @@
                 <span class="tok-sym">${esc(p.symbol)}</span>
                 <span class="tier-badge ${tier.cls}">${esc(tier.label)}</span>
               </div>
-              <span class="tok-mint">${esc(shortMint(p.mint))}</span>
+              <span class="tok-mint">${esc(shortMint(p.mint))}${p.ta_structure ? " · " + esc(p.ta_structure.replace(/_/g, " ")) : ""}</span>
+              ${p.management_note ? `<span class="tok-thesis">${esc(p.management_note)}</span>` : ""}
             </div>
           </td>
           <td class="num">${fmtPrice(p.entry_price_usd)}</td>
@@ -782,19 +784,32 @@
   function renderChartPanel() {
     const mint = state.selectedMint;
     const iframe = document.getElementById("dex-iframe");
+    const bubbleIframe = document.getElementById("bubble-iframe");
     const tickWrap = document.getElementById("tick-chart-wrap");
 
     renderChartHeaderAndTicks();
 
     if (state.chartMode === "dex") {
       iframe.hidden = false;
+      if (bubbleIframe) bubbleIframe.hidden = true;
       tickWrap.hidden = true;
       if (mint && state.iframeMint !== mint) {
         state.iframeMint = mint;
         iframe.src = `https://dexscreener.com/solana/${encodeURIComponent(mint)}?embed=1&loadChartSettings=0&trades=0&tabs=0&info=0&chartLeftToolbar=0&chartTheme=dark&theme=dark&chartStyle=1&chartType=usd&interval=1`;
       }
+    } else if (state.chartMode === "bubblemaps") {
+      iframe.hidden = true;
+      tickWrap.hidden = true;
+      if (bubbleIframe) {
+        bubbleIframe.hidden = false;
+        if (mint && state.bubbleMint !== mint) {
+          state.bubbleMint = mint;
+          bubbleIframe.src = `https://iframe.bubblemaps.io/map?address=${encodeURIComponent(mint)}&chain=solana&partnerId=demo`;
+        }
+      }
     } else {
       iframe.hidden = true;
+      if (bubbleIframe) bubbleIframe.hidden = true;
       tickWrap.hidden = false;
       drawTickCanvas();
     }
@@ -863,6 +878,23 @@
     document.getElementById("chart-link-dex").href = `https://dexscreener.com/solana/${mint}`;
     document.getElementById("chart-link-pump").href = `https://pump.fun/coin/${mint}`;
     document.getElementById("chart-link-sol").href = `https://solscan.io/token/${mint}`;
+    const linkBubble = document.getElementById("chart-link-bubble");
+    if (linkBubble) linkBubble.href = `https://v2.bubblemaps.io/map?address=${encodeURIComponent(mint)}&chain=solana`;
+    const thesisBar = document.getElementById("chart-thesis-bar");
+    if (thesisBar) {
+      const posObj = ctx.pos || null;
+      const thesisTxt = posObj && posObj.thesis_summary ? String(posObj.thesis_summary) : "";
+      const noteTxt = posObj && posObj.management_note ? String(posObj.management_note) : "";
+      if (thesisTxt || noteTxt) {
+        const parts = [];
+        if (thesisTxt) parts.push(`<span class="thesis-label">Thesis:</span> ${esc(thesisTxt)}`);
+        if (noteTxt) parts.push(`<span class="thesis-note">${esc(noteTxt)}</span>`);
+        thesisBar.innerHTML = parts.join(" · ");
+        thesisBar.hidden = false;
+      } else {
+        thesisBar.hidden = true;
+      }
+    }
 
     if (state.chartMode === "ticks") {
       drawTickCanvas();
