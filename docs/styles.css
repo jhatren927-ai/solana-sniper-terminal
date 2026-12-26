@@ -638,3 +638,136 @@ html, body {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+
+/* ===== Live Coin Inspector ===== */
+.inspector-panel { scroll-margin-top: 64px; }
+.inspector-header { flex-wrap: wrap; gap: 10px; }
+.insp-symbol { color: var(--cyan); font-weight: 800; margin-left: 6px; }
+.insp-controls { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.mint-form { display: flex; gap: 6px; align-items: center; }
+.mint-input {
+  width: 330px; max-width: 100%;
+  background: var(--surface-2); color: var(--text);
+  border: 1px solid var(--border-strong); border-radius: 6px;
+  padding: 6px 9px; font-family: var(--mono); font-size: 11px;
+}
+.mint-input:focus { outline: none; border-color: var(--cyan); }
+.insp-pills { display: flex; flex-wrap: wrap; gap: 6px; padding: 10px 14px 4px; }
+.insp-pill {
+  display: inline-flex; align-items: center; gap: 6px;
+  background: var(--surface-2); color: var(--text);
+  border: 1px solid var(--border-strong); border-radius: 999px;
+  padding: 4px 11px 4px 5px; font-size: 12px; font-weight: 600; cursor: pointer;
+}
+.insp-pill:hover { background: var(--surface-hover); }
+.insp-pill.active { border-color: var(--cyan); background: var(--cyan-bg); color: #fff; }
+.pill-kind {
+  font-size: 9px; text-transform: uppercase; letter-spacing: 0.05em;
+  padding: 2px 6px; border-radius: 999px; background: var(--border); color: var(--text-dim);
+}
+.pill-open .pill-kind { background: var(--green-bg); color: var(--green); }
+.pill-scan .pill-kind { background: var(--purple-bg); color: var(--purple); }
+.pill-manual .pill-kind { background: var(--gold-bg); color: var(--gold); }
+.insp-pill-empty { color: var(--text-muted); font-size: 12px; }
+.insp-mint-line { padding: 2px 14px 8px; font-size: 10px; color: var(--text-muted); word-break: break-all; }
+
+.insp-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; padding: 4px 14px 14px; }
+.insp-grid.layout-dex .widget:not(.widget-dex),
+.insp-grid.layout-bubble .widget:not(.widget-bubble),
+.insp-grid.layout-pump .widget:not(.widget-pump) { display: none; }
+.insp-grid.layout-dex, .insp-grid.layout-bubble, .insp-grid.layout-pump { grid-template-columns: 1fr; }
+.widget {
+  display: flex; flex-direction: column;
+  background: #090c12; border: 1px solid var(--border); border-radius: 10px; overflow: hidden;
+  min-height: 480px;
+}
+.insp-grid:not(.layout-all) .widget { min-height: 560px; }
+.widget-head {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  padding: 8px 12px; background: var(--surface); border-bottom: 1px solid var(--border);
+}
+.widget-title { display: inline-flex; align-items: center; gap: 7px; font-weight: 700; font-size: 12px; }
+.widget-dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+.dot-dex { background: var(--cyan); }
+.dot-bubble { background: var(--purple); }
+.dot-pump { background: var(--green); }
+.widget-body { flex: 1; position: relative; display: flex; flex-direction: column; }
+.widget-frame .dex-iframe { position: absolute; inset: 0; }
+.widget-frame .dex-iframe[hidden] { display: none; }
+.widget-empty { padding: 24px 14px; color: var(--text-muted); text-align: center; }
+.widget-note { font-size: 10.5px; color: var(--text-muted); line-height: 1.4; margin-top: auto; }
+.widget-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.big-btn {
+  display: inline-flex; align-items: center; justify-content: center;
+  padding: 9px 14px; border-radius: 8px; font-weight: 700; font-size: 12.5px;
+  text-decoration: none; border: 1px solid transparent; flex: 1 1 auto;
+}
+.btn-bubble { background: var(--purple-bg); color: var(--purple); border-color: rgba(167, 139, 250, 0.4); }
+.btn-pump { background: var(--green-bg); color: var(--green); border-color: rgba(16, 185, 129, 0.4); }
+.btn-ghost { background: var(--surface-2); color: var(--text); border-color: var(--border-strong); }
+.big-btn:hover { filter: brightness(1.2); }
+
+.bm-pills { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; padding: 10px 12px 0; }
+.bm-pill {
+  display: flex; flex-direction: column; gap: 2px;
+  background: var(--surface-2); border: 1px solid var(--border); border-radius: 8px; padding: 6px 9px;
+}
+.bm-pill-label { font-size: 9.5px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-muted); }
+.bm-pill strong { font-size: 13px; }
+.bm-pill.good strong { color: var(--green); }
+.bm-pill.bad strong { color: var(--red); }
+.bm-pill.muted strong { color: var(--text-dim); font-size: 11.5px; }
+.bm-card, .pump-card { display: flex; flex-direction: column; gap: 10px; padding: 12px; flex: 1; }
+.bm-visual { position: relative; height: 110px; border-radius: 8px; background: radial-gradient(circle at 50% 50%, #151b2b, #090c12); border: 1px solid var(--border); overflow: hidden; }
+.bubble { position: absolute; border-radius: 50%; border: 1.5px solid rgba(167, 139, 250, 0.7); background: rgba(167, 139, 250, 0.18); }
+.b1 { width: 58px; height: 58px; left: 38%; top: 22%; }
+.b2 { width: 40px; height: 40px; left: 18%; top: 40%; border-color: rgba(56,189,248,.7); background: rgba(56,189,248,.16); }
+.b3 { width: 34px; height: 34px; left: 66%; top: 18%; border-color: rgba(16,185,129,.7); background: rgba(16,185,129,.16); }
+.b4 { width: 26px; height: 26px; left: 72%; top: 58%; }
+.b5 { width: 22px; height: 22px; left: 30%; top: 12%; border-color: rgba(245,158,11,.7); background: rgba(245,158,11,.16); }
+.b6 { width: 18px; height: 18px; left: 52%; top: 74%; border-color: rgba(56,189,248,.7); background: rgba(56,189,248,.16); }
+.bm-verdict { font-size: 12.5px; color: var(--text); }
+.bm-verdict.good { color: var(--green); }
+.bm-verdict.bad { color: var(--red); }
+.kv-list { display: flex; flex-direction: column; }
+.kv { display: flex; justify-content: space-between; gap: 8px; padding: 5px 0; border-bottom: 1px dashed var(--border); font-size: 12px; }
+.kv span { color: var(--text-dim); }
+.pump-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
+.pump-sym { font-size: 18px; font-weight: 800; }
+.pump-name { font-size: 11px; color: var(--text-dim); }
+.pump-price { font-size: 24px; font-weight: 800; color: var(--cyan); }
+.pump-stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 14px; }
+.pump-flow { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; display: flex; flex-direction: column; gap: 6px; }
+.pump-flow > .flow-top { font-size: 11px; color: var(--text-dim); }
+
+/* ===== Buy vs sell flow ===== */
+.flow-cell { display: flex; flex-direction: column; gap: 3px; min-width: 170px; }
+.flow-top { display: flex; justify-content: space-between; gap: 8px; align-items: center; }
+.flow-label { font-size: 10.5px; font-weight: 700; padding: 1px 6px; border-radius: 999px; }
+.flow-buy { background: var(--green-bg); color: var(--green); }
+.flow-sell { background: var(--red-bg); color: var(--red); }
+.flow-mixed { background: var(--gold-bg); color: var(--gold); }
+.flow-pct { font-size: 11px; color: var(--text-dim); }
+.flow-bar { height: 6px; border-radius: 999px; background: var(--red); overflow: hidden; }
+.flow-bar-buy { display: block; height: 100%; background: var(--green); }
+.flow-sub { font-size: 10px; color: var(--text-muted); white-space: nowrap; }
+.flow-na { font-size: 11px; color: var(--text-muted); }
+.holder-cell { display: flex; flex-direction: column; font-size: 11px; gap: 1px; }
+.rule-note { display: block; margin-top: 3px; }
+.dead-row { opacity: 0.55; }
+.scanner-tools { display: flex; align-items: center; gap: 10px; }
+.toggle-dead { display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--text-dim); cursor: pointer; }
+
+@media (max-width: 1120px) {
+  .insp-grid.layout-all { grid-template-columns: 1fr; }
+  .insp-grid.layout-all .widget { min-height: 440px; }
+}
+@media (max-width: 760px) {
+  .mint-form { width: 100%; }
+  .mint-input { flex: 1; width: auto; }
+  .insp-controls { width: 100%; }
+  .widget { min-height: 400px; }
+}
+
+.pill-mint { font-family: var(--mono); font-size: 9.5px; color: var(--text-muted); font-weight: 500; }
+.pill-mint { font-family: var(--mono); font-size: 9.5px; color: var(--text-muted); font-weight: 500; }

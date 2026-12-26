@@ -11,7 +11,7 @@
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" type="image/svg+xml" href="./icon.svg" />
   <link rel="apple-touch-icon" href="./apple-touch-icon.png" />
-  <link rel="stylesheet" href="./styles.css?v=20261226c" />
+  <link rel="stylesheet" href="./styles.css?v=20261226d" />
 </head>
 <body>
   <header class="topbar">
@@ -56,6 +56,94 @@
         <span class="kpi-label">Realized P&amp;L</span>
         <strong class="kpi-val num" id="kpi-realized">--</strong>
         <span class="kpi-sub num" id="kpi-record">0W / 0L · 0.0% win rate</span>
+      </div>
+    </section>
+
+
+    <!-- LIVE COIN INSPECTOR: DexScreener + Bubblemaps + Pump.fun -->
+    <section class="panel inspector-panel" id="coin-inspector" aria-label="Live Coin Inspector">
+      <div class="panel-header inspector-header">
+        <div>
+          <h2>Live Coin Inspector <span class="insp-symbol" id="insp-symbol">--</span></h2>
+          <p class="panel-sub">DexScreener chart, Bubblemaps holder check, and Pump.fun dashboard for one coin · Click any position, trade, or scanned coin to load it here</p>
+        </div>
+        <div class="insp-controls">
+          <form class="mint-form" id="mint-form" autocomplete="off">
+            <input class="mint-input" id="mint-input" type="text" spellcheck="false" placeholder="Inspect Mint: paste a Solana mint address" aria-label="Inspect Mint" />
+            <button class="chart-btn" type="submit">Inspect</button>
+          </form>
+          <div class="seg-toggle" role="group" aria-label="Inspector Layout">
+            <button class="seg-btn active" data-insp-layout="all">All 3</button>
+            <button class="seg-btn" data-insp-layout="dex">DexScreener</button>
+            <button class="seg-btn" data-insp-layout="bubble">Bubblemaps</button>
+            <button class="seg-btn" data-insp-layout="pump">Pump.fun</button>
+          </div>
+        </div>
+      </div>
+      <div class="insp-pills" id="insp-pills"><span class="insp-pill-empty">Loading coins...</span></div>
+      <div class="insp-mint-line num" id="insp-mint-line"></div>
+      <div class="insp-grid layout-all" id="insp-grid">
+        <!-- DexScreener -->
+        <div class="widget widget-dex" data-widget="dex">
+          <div class="widget-head">
+            <span class="widget-title"><span class="widget-dot dot-dex"></span>DexScreener Live Chart</span>
+            <a class="ext-link" id="insp-dex-open" href="#" target="_blank" rel="noopener">Open in DexScreener</a>
+          </div>
+          <div class="widget-body widget-frame">
+            <iframe id="insp-dex-iframe" class="dex-iframe" title="DexScreener live chart" loading="lazy" allow="clipboard-write"></iframe>
+            <div class="widget-empty" id="insp-dex-empty">Select a coin to load the live chart.</div>
+          </div>
+        </div>
+        <!-- Bubblemaps -->
+        <div class="widget widget-bubble" data-widget="bubble">
+          <div class="widget-head">
+            <span class="widget-title"><span class="widget-dot dot-bubble"></span>Bubblemaps Holder Check</span>
+            <a class="ext-link" id="insp-bubble-open" href="#" target="_blank" rel="noopener">Open Bubblemaps Map</a>
+          </div>
+          <div class="bm-pills" id="insp-bm-pills"></div>
+          <div class="widget-body" id="insp-bm-card"></div>
+        </div>
+        <!-- Pump.fun -->
+        <div class="widget widget-pump" data-widget="pump">
+          <div class="widget-head">
+            <span class="widget-title"><span class="widget-dot dot-pump"></span>Pump.fun Coin Dashboard</span>
+            <a class="ext-link" id="insp-pump-open" href="#" target="_blank" rel="noopener">Open on Pump.fun</a>
+          </div>
+          <div class="widget-body" id="insp-pump-card"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- LIVE SCANNER / RADAR -->
+    <section class="panel scanner-panel" id="scanner-panel">
+      <div class="panel-header">
+        <div>
+          <h2>Live Scanner / Radar</h2>
+          <p class="panel-sub" id="scanner-sub">Coins the bot scanned recently · 5-minute volume split into buys vs. sells · Click any row to inspect it</p>
+        </div>
+        <div class="scanner-tools">
+          <label class="toggle-dead"><input type="checkbox" id="show-dead-toggle" /> Show $0 5m volume coins</label>
+          <span class="count-pill num" id="scanner-count">0</span>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table class="data-table" id="scanner-table">
+          <thead>
+            <tr>
+              <th>Token</th>
+              <th>Bot Decision</th>
+              <th class="num">Market Cap</th>
+              <th class="num">Liquidity</th>
+              <th class="num">5m Volume</th>
+              <th>5m Buys vs. Sells</th>
+              <th>Holder Check</th>
+              <th>Action</th>
+            </tr>
+          </thead>
+          <tbody id="scanner-tbody">
+            <tr><td colspan="8" class="empty-cell">Loading scanner...</td></tr>
+          </tbody>
+        </table>
       </div>
     </section>
 
@@ -222,7 +310,7 @@
         <div class="panel-header">
           <div>
             <h2>Live Solana Market Feed</h2>
-            <p class="panel-sub">Real-time Pump.fun Launch &amp; DEX Listed tokens · Click Chart on any token to inspect it live</p>
+            <p class="panel-sub">Real-time Pump.fun Launch &amp; DEX Listed tokens · $0 5-minute volume coins are hidden · Click any row to inspect it</p>
           </div>
           <span class="count-pill num" id="market-count">0</span>
         </div>
@@ -236,11 +324,12 @@
                 <th class="num">Market Cap</th>
                 <th class="num">Liquidity</th>
                 <th class="num">5m Volume</th>
+                <th>5m Buys vs. Sells</th>
                 <th>Action</th>
               </tr>
             </thead>
             <tbody id="market-tbody">
-              <tr><td colspan="7" class="empty-cell">Connecting to live Solana feed...</td></tr>
+              <tr><td colspan="8" class="empty-cell">Connecting to live Solana feed...</td></tr>
             </tbody>
           </table>
         </div>
@@ -249,6 +338,6 @@
   </main>
 
   <div id="toast" class="toast" hidden></div>
-  <script src="./app.js?v=20261226c"></script>
+  <script src="./app.js?v=20261226d"></script>
 </body>
 </html>

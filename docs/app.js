@@ -346,6 +346,7 @@
       renderKpis();
       renderOpenPositions();
       renderChartHeaderAndTicks();
+      if (state.selectedMint) renderPumpCard();
     } catch (_err) {
       // Soft fail; next 5s poll will retry
     }
@@ -502,6 +503,8 @@
     renderTierBreakdown();
     renderHealth();
     renderChartPanel();
+    renderScanner();
+    renderInspector();
   }
 
   function updateSyncClock() {
@@ -744,14 +747,28 @@
     const tbody = document.getElementById("market-tbody");
     const count = document.getElementById("market-count");
     if (!tbody) return;
-    const items = Array.from(state.marketFeed.values()).sort((a, b) => b.ts - a.ts);
-    if (count) count.textContent = String(items.length);
+    const all = Array.from(state.marketFeed.values()).sort((a, b) => b.ts - a.ts);
+    const items = state.showDead ? all : all.filter((t) => Number(t.vol5m) > 0);
+    const hiddenDead = all.length - items.length;
+    if (count) count.textContent = String(items.length) + (hiddenDead > 0 ? ` (${hiddenDead} dead hidden)` : "");
     if (!items.length) {
-      tbody.innerHTML = `<tr><td colspan="7" class="empty-cell">Listening for live Solana tokens...</td></tr>`;
+      tbody.innerHTML = `<tr><td colspan="8" class="empty-cell">${all.length ? "All live feed coins have $0 5-minute volume right now." : "Listening for live Solana tokens..."}</td></tr>`;
       return;
     }
-    tbody.innerHTML = items.map((t) => `
-      <tr>
+    tbody.innerHTML = items.map((t) => {
+      const scan = scannerRowFor(t.mint) || {};
+      const flowRow = {
+        volume_5m_usd: t.vol5m,
+        buys_5m: t.buys5m != null ? t.buys5m : scan.buys_5m,
+        sells_5m: t.sells5m != null ? t.sells5m : scan.sells_5m,
+        buy_vol_5m_usd: scan.buy_vol_5m_usd,
+        sell_vol_5m_usd: scan.sell_vol_5m_usd,
+        buy_vol_pct: scan.buy_vol_pct,
+        vol_flow_label: scan.vol_flow_label,
+      };
+      const sel = t.mint === state.selectedMint ? "selected" : "";
+      return `
+      <tr class="clickable ${sel}" data-select-mint="${esc(t.mint)}">
         <td>
           <div class="tok-cell">
             <span class="tok-sym">${esc(t.symbol)}</span>
@@ -763,10 +780,12 @@
         <td class="num">${fmtUsd(t.mcapUsd)}</td>
         <td class="num">${fmtUsd(t.liquidityUsd)}</td>
         <td class="num">${fmtUsd(t.vol5m)}</td>
+        <td>${flowCellHtml(flowRow)}</td>
         <td>
-          <button class="chart-btn" data-chart-mint="${esc(t.mint)}">Chart</button>
+          <button class="chart-btn" data-chart-mint="${esc(t.mint)}">Inspect</button>
         </td>
-      </tr>`).join("");
+      </tr>`;
+    }).join("");
   }
 
   // ---------- Live Chart Panel (DexScreener Embed + Live Tick Canvas) ----------
@@ -778,6 +797,8 @@
     if (closed) return { kind: "closed", pos: closed, symbol: closed.symbol, tier: closed.risk_basket };
     const mkt = state.marketFeed.get(mint);
     if (mkt) return { kind: "market", pos: null, market: mkt, symbol: mkt.symbol, tier: null };
+    const scan = typeof scannerRowFor === "function" ? scannerRowFor(mint) : null;
+    if (scan) return { kind: "market", pos: null, market: { stage: "SCANNED COIN", priceUsd: null }, symbol: scan.symbol, tier: null };
     return { kind: "other", pos: null, symbol: shortMint(mint), tier: null };
   }
 
@@ -1016,6 +1037,9 @@
     renderOpenPositions();
     renderClosedTrades();
     renderChartPanel();
+    renderScanner();
+    renderMarketFeed();
+    renderInspector();
     fetchLivePrices();
   }
 
@@ -1060,7 +1084,13 @@
       }
       const row = e.target.closest("tr[data-select-mint]");
       if (row) {
-        selectToken(row.dataset.selectMint, false);
+        if (e.target.closest("a")) return;
+        const fromFeed = !!row.closest("#view-market");
+        selectToken(row.dataset.selectMint, fromFeed);
+        if (fromFeed || row.closest("#scanner-panel")) {
+          const el = document.getElementById("coin-inspector");
+          if (el) el.scrollIntoView({ behavior: "smooth", block: "start" });
+        }
       }
     });
 
@@ -1069,13 +1099,599 @@
     });
   }
 
+
+  // ======================================================================
+  // Live Coin Inspector (DexScreener embed + Bubblemaps card + Pump.fun card)
+  // + Live Scanner / Radar with 5m buy vs. sell volume
+  // ======================================================================
+  const RUGCHECK_URL = "https://api.rugcheck.xyz/v1/tokens/";
+  const BM_AVAIL_URL = "https://api-legacy.bubblemaps.io/map-availability?chain=sol&token=";
+  const BASE58_RE = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
+
+  Object.assign(state, {
+    inspLayout: "all",
+    inspDexMint: null,
+    inspDataMint: null,
+    showDead: false,
+    coinDetails: new Map(),
+    holderInfo: new Map(),
+    bmAvail: new Map(),
+    scannerFallback: [],
+    manualMints: [],
+  });
+
+  try {
+    const savedLayout = localStorage.getItem("inspLayout");
+    if (["all", "dex", "bubble", "pump"].includes(savedLayout)) state.inspLayout = savedLayout;
+    state.showDead = localStorage.getItem("showDeadCoins") === "1";
+  } catch (_e) {}
+
+  function bmMapUrl(mint) {
+    return "https://v2.bubblemaps.io/map?chain=solana&address=" + encodeURIComponent(mint);
+  }
+
+  function scannerRowsFromBot() {
+    const rows = state.botState && state.botState.scanner_watchlist;
+    return Array.isArray(rows) ? rows.filter((r) => r && r.mint) : [];
+  }
+
+  function scannerRowFor(mint) {
+    return scannerRowsFromBot().find((r) => r.mint === mint) || state.scannerFallback.find((r) => r.mint === mint) || null;
+  }
+
+  // Buy vs. sell split of 5m volume. Uses bot fields when present, otherwise
+  // estimates the split from the 5m buy/sell trade counts.
+  function flowInfo(row) {
+    if (!row) return null;
+    const vol = Number(row.volume_5m_usd != null ? row.volume_5m_usd : row.vol5m);
+    const buys = row.buys_5m != null ? Number(row.buys_5m) : NaN;
+    const sells = row.sells_5m != null ? Number(row.sells_5m) : NaN;
+    let buyVol = row.buy_vol_5m_usd != null ? Number(row.buy_vol_5m_usd) : NaN;
+    let sellVol = row.sell_vol_5m_usd != null ? Number(row.sell_vol_5m_usd) : NaN;
+    let estimated = false;
+    if (!Number.isFinite(buyVol) || !Number.isFinite(sellVol)) {
+      estimated = true;
+      if (Number.isFinite(vol) && Number.isFinite(buys) && Number.isFinite(sells) && buys + sells > 0) {
+        buyVol = vol * (buys / (buys + sells));
+        sellVol = vol - buyVol;
+      } else {
+        buyVol = NaN;
+        sellVol = NaN;
+      }
+    }
+    let buyPct = row.buy_vol_pct != null ? Number(row.buy_vol_pct) : NaN;
+    if (Number.isFinite(buyPct) && buyPct > 0 && buyPct <= 1) buyPct = buyPct * 100;
+    if (!Number.isFinite(buyPct) && Number.isFinite(buyVol) && Number.isFinite(sellVol) && buyVol + sellVol > 0) {
+      buyPct = (buyVol / (buyVol + sellVol)) * 100;
+    }
+    let label = row.vol_flow_label ? String(row.vol_flow_label).toUpperCase() : "";
+    if (!label && Number.isFinite(buyPct)) {
+      label = buyPct >= 58 ? "BUY-DRIVEN" : buyPct <= 42 ? "SELL-DRIVEN" : "MIXED";
+    }
+    if (label === "DUMP-DRIVEN") label = "SELL-DRIVEN";
+    return {
+      vol: Number.isFinite(vol) ? vol : null,
+      buys: Number.isFinite(buys) ? buys : null,
+      sells: Number.isFinite(sells) ? sells : null,
+      buyVol: Number.isFinite(buyVol) ? buyVol : null,
+      sellVol: Number.isFinite(sellVol) ? sellVol : null,
+      buyPct: Number.isFinite(buyPct) ? Math.max(0, Math.min(100, buyPct)) : null,
+      label,
+      estimated,
+    };
+  }
+
+  function flowLabelText(label) {
+    if (label === "BUY-DRIVEN") return "Buy-driven";
+    if (label === "SELL-DRIVEN") return "Sell-driven";
+    if (label === "MIXED") return "Mixed";
+    return label ? label.charAt(0) + label.slice(1).toLowerCase().replace(/-/g, " ") : "";
+  }
+
+  function flowCellHtml(row) {
+    const f = flowInfo(row);
+    if (!f || f.buyPct == null) return '<span class="flow-na">No buy/sell split yet</span>';
+    const cls = f.label === "BUY-DRIVEN" ? "flow-buy" : f.label === "SELL-DRIVEN" ? "flow-sell" : "flow-mixed";
+    const counts = f.buys != null && f.sells != null ? f.buys + " buys / " + f.sells + " sells" : "";
+    return '<div class="flow-cell">' +
+      '<div class="flow-top"><span class="flow-label ' + cls + '">' + esc(flowLabelText(f.label)) + '</span>' +
+      '<span class="num flow-pct">' + f.buyPct.toFixed(0) + '% buys</span></div>' +
+      '<div class="flow-bar" title="Share of 5m volume from buys vs. sells"><span class="flow-bar-buy" style="width:' + f.buyPct.toFixed(1) + '%"></span></div>' +
+      '<div class="flow-sub num">Buys ' + (f.buyVol != null ? fmtUsd(f.buyVol) : "--") + ' · Sells ' + (f.sellVol != null ? fmtUsd(f.sellVol) : "--") +
+      (counts ? " · " + counts : "") + (f.estimated ? " (est.)" : "") + '</div></div>';
+  }
+
+  function holderCellHtml(row) {
+    if (!row) return '<span class="flow-na">--</span>';
+    const score = row.bubblemaps_score != null ? Number(row.bubblemaps_score) : null;
+    const label = row.distribution_label || row.distribution_status || "";
+    const src = row.distribution_source ? String(row.distribution_source).replace(/_/g, " ") : "";
+    if ((score == null || !Number.isFinite(score)) && !label) return '<span class="flow-na">Not checked</span>';
+    return '<div class="holder-cell">' +
+      (score != null && Number.isFinite(score) ? '<span class="num">Bubblemaps score ' + score.toFixed(0) + '</span>' : "") +
+      (label ? '<span>' + esc(String(label).replace(/_/g, " ")) + '</span>' : "") +
+      (src ? '<span class="flow-na">Source: ' + esc(src) + '</span>' : "") + '</div>';
+  }
+
+  function decisionText(row) {
+    const d = String(row.decision || "").toLowerCase();
+    if (!d) return { text: "Watching", cls: "tier-standard" };
+    if (d.includes("buy") || d.includes("enter")) return { text: "Bought / Entry", cls: "tier-gold" };
+    if (d.includes("reject") || d.includes("skip") || d.includes("block")) return { text: "Skipped", cls: "tier-legacy" };
+    return { text: d.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase()), cls: "tier-standard" };
+  }
+
+  function plainRule(rule) {
+    return String(rule || "").replace(/moonbag/gi, "runner").replace(/bonding[_ ]curve/gi, "launch stage").replace(/_/g, " ");
+  }
+
+  function currentScannerRows() {
+    const bot = scannerRowsFromBot();
+    if (bot.length) return { rows: bot, source: "bot" };
+    return { rows: state.scannerFallback, source: "market" };
+  }
+
+  function rememberPair(mint, p) {
+    if (!mint || !p) return;
+    state.coinDetails.set(mint, {
+      symbol: (p.baseToken && p.baseToken.symbol) || "",
+      name: (p.baseToken && p.baseToken.name) || "",
+      dexId: p.dexId || "",
+      priceUsd: Number(p.priceUsd || 0),
+      mcapUsd: Number(p.marketCap || p.fdv || 0),
+      liquidityUsd: Number((p.liquidity && p.liquidity.usd) || 0),
+      vol5m: Number((p.volume && p.volume.m5) || 0),
+      vol1h: Number((p.volume && p.volume.h1) || 0),
+      buys5m: p.txns && p.txns.m5 ? Number(p.txns.m5.buys || 0) : null,
+      sells5m: p.txns && p.txns.m5 ? Number(p.txns.m5.sells || 0) : null,
+      chg5m: p.priceChange && p.priceChange.m5 != null ? Number(p.priceChange.m5) : null,
+      chg1h: p.priceChange && p.priceChange.h1 != null ? Number(p.priceChange.h1) : null,
+      pairCreatedAt: Number(p.pairCreatedAt || 0) || null,
+      ts: Date.now(),
+    });
+  }
+
+  async function refreshScannerFallback() {
+    const mints = Array.from(state.marketFeed.keys()).slice(0, 30);
+    if (!mints.length) return;
+    try {
+      const res = await fetch(DEX_BATCH_URL + mints.join(","), { cache: "no-store" });
+      if (!res.ok) return;
+      const pairs = await res.json();
+      if (!Array.isArray(pairs)) return;
+      const best = new Map();
+      for (const p of pairs) {
+        const m = p && p.baseToken && p.baseToken.address;
+        if (!m) continue;
+        const liq = Number((p.liquidity && p.liquidity.usd) || 0);
+        if (!best.has(m) || liq > best.get(m).liq) best.set(m, { p, liq });
+      }
+      const rows = [];
+      for (const [m, { p, liq }] of best.entries()) {
+        const feed = state.marketFeed.get(m) || {};
+        rows.push({
+          mint: m,
+          symbol: (p.baseToken && p.baseToken.symbol) || feed.symbol || shortMint(m),
+          decision: "",
+          stage: feed.stage || "DEX Listed",
+          mcap_usd: Number(p.marketCap || p.fdv || 0),
+          liquidity_usd: liq,
+          volume_5m_usd: Number((p.volume && p.volume.m5) || 0),
+          buys_5m: p.txns && p.txns.m5 ? Number(p.txns.m5.buys || 0) : null,
+          sells_5m: p.txns && p.txns.m5 ? Number(p.txns.m5.sells || 0) : null,
+          price_change_5m: p.priceChange && p.priceChange.m5 != null ? Number(p.priceChange.m5) : null,
+        });
+        rememberPair(m, p);
+        if (feed.mint) {
+          feed.buys5m = p.txns && p.txns.m5 ? Number(p.txns.m5.buys || 0) : null;
+          feed.sells5m = p.txns && p.txns.m5 ? Number(p.txns.m5.sells || 0) : null;
+          feed.vol5m = Number((p.volume && p.volume.m5) || 0);
+        }
+      }
+      rows.sort((a, b) => Number(b.volume_5m_usd || 0) - Number(a.volume_5m_usd || 0));
+      state.scannerFallback = rows;
+      renderScanner();
+      renderMarketFeed();
+      renderInspectorPills();
+    } catch (_e) {}
+  }
+
+  function renderScanner() {
+    const tbody = document.getElementById("scanner-tbody");
+    const count = document.getElementById("scanner-count");
+    const sub = document.getElementById("scanner-sub");
+    if (!tbody) return;
+    const { rows, source } = currentScannerRows();
+    const dead = rows.filter((r) => !(Number(r.volume_5m_usd) > 0));
+    const shown = state.showDead ? rows : rows.filter((r) => Number(r.volume_5m_usd) > 0);
+    if (count) count.textContent = String(shown.length);
+    if (sub) {
+      const srcTxt = source === "bot" ? "Coins the bot scanned recently" : "Live market coins (the bot's scanner list is not in the live state yet)";
+      sub.textContent = srcTxt + " · 5-minute volume split into buys vs. sells · " + (state.showDead ? "Showing" : "Hiding") + " $0 5m volume coins" +
+        (!state.showDead && dead.length ? " (" + dead.length + " hidden)" : "") + " · Click any row to inspect it";
+    }
+    if (!shown.length) {
+      tbody.innerHTML = '<tr><td colspan="8" class="empty-cell">' + (rows.length ? "Every scanned coin has $0 5-minute volume right now (dead). Turn on the toggle to see them." : "Waiting for scanned coins...") + '</td></tr>';
+      return;
+    }
+    tbody.innerHTML = shown.map((r) => {
+      const dec = source === "bot" ? decisionText(r) : { text: r.stage || "Live", cls: "tier-standard" };
+      const sel = r.mint === state.selectedMint ? "selected" : "";
+      const failed = Array.isArray(r.failed_rules) && r.failed_rules.length ? r.failed_rules.slice(0, 2).map(plainRule).join(", ") : "";
+      const deadCls = Number(r.volume_5m_usd) > 0 ? "" : " dead-row";
+      return '<tr class="clickable ' + sel + deadCls + '" data-select-mint="' + esc(r.mint) + '">' +
+        '<td><div class="tok-cell"><span class="tok-sym">' + esc(r.symbol || shortMint(r.mint)) + '</span><span class="tok-mint">' + esc(shortMint(r.mint)) + '</span></div></td>' +
+        '<td><span class="tier-badge ' + dec.cls + '">' + esc(dec.text) + '</span>' + (failed ? '<span class="tok-mint rule-note">' + esc(failed) + '</span>' : "") + '</td>' +
+        '<td class="num">' + fmtUsd(r.mcap_usd) + '</td>' +
+        '<td class="num">' + fmtUsd(r.liquidity_usd) + '</td>' +
+        '<td class="num">' + fmtUsd(r.volume_5m_usd) + '</td>' +
+        '<td>' + flowCellHtml(r) + '</td>' +
+        '<td>' + holderCellHtml(r) + '</td>' +
+        '<td><button class="chart-btn" data-chart-mint="' + esc(r.mint) + '">Inspect</button></td>' +
+        '</tr>';
+    }).join("");
+  }
+
+  function symbolForMint(mint) {
+    const bs = state.botState || {};
+    const pos = (bs.open_positions || []).concat(bs.closed_trades || []).find((p) => p.mint === mint);
+    if (pos && pos.symbol) return pos.symbol;
+    const s = scannerRowFor(mint);
+    if (s && s.symbol) return s.symbol;
+    const mk = state.marketFeed.get(mint);
+    if (mk && mk.symbol) return mk.symbol;
+    const d = state.coinDetails.get(mint);
+    if (d && d.symbol) return d.symbol;
+    return shortMint(mint);
+  }
+
+  function renderInspectorPills() {
+    const wrap = document.getElementById("insp-pills");
+    if (!wrap) return;
+    const pills = [];
+    const seen = new Set();
+    const add = (mint, symbol, kind) => {
+      if (!mint || seen.has(mint)) return;
+      seen.add(mint);
+      pills.push({ mint, symbol: symbol || shortMint(mint), kind });
+    };
+    for (const p of (state.botState && state.botState.open_positions) || []) add(p.mint, p.symbol, "open");
+    const { rows } = currentScannerRows();
+    for (const r of rows.filter((r) => Number(r.volume_5m_usd) > 0).slice(0, 8)) add(r.mint, r.symbol, "scan");
+    for (const m of state.manualMints) add(m.mint, symbolForMint(m.mint), "manual");
+    if (state.selectedMint) add(state.selectedMint, symbolForMint(state.selectedMint), "selected");
+    if (!pills.length) {
+      wrap.innerHTML = '<span class="insp-pill-empty">No coins yet. Paste a mint address above to inspect one.</span>';
+      return;
+    }
+    const kindLabel = { open: "Open", scan: "Scanned", manual: "Pasted", selected: "Selected" };
+    const symCount = new Map();
+    for (const p of pills) symCount.set(p.symbol, (symCount.get(p.symbol) || 0) + 1);
+    wrap.innerHTML = pills.map((p) =>
+      '<button class="insp-pill ' + (p.mint === state.selectedMint ? "active" : "") + ' pill-' + p.kind + '" data-inspect-mint="' + esc(p.mint) + '" title="' + esc(p.mint) + '">' +
+      '<span class="pill-kind">' + kindLabel[p.kind] + '</span>' + esc(p.symbol) + (symCount.get(p.symbol) > 1 ? ' <span class="pill-mint">' + esc(p.mint.slice(0, 4)) + '</span>' : "") + '</button>').join("");
+  }
+
+  function applyInspLayout() {
+    const grid = document.getElementById("insp-grid");
+    if (!grid) return;
+    grid.className = "insp-grid layout-" + state.inspLayout;
+    document.querySelectorAll("[data-insp-layout]").forEach((b) => b.classList.toggle("active", b.dataset.inspLayout === state.inspLayout));
+  }
+
+  function renderInspector() {
+    const mint = state.selectedMint;
+    renderInspectorPills();
+    applyInspLayout();
+    const symEl = document.getElementById("insp-symbol");
+    const line = document.getElementById("insp-mint-line");
+    if (symEl) symEl.textContent = mint ? symbolForMint(mint) : "--";
+    if (line) line.textContent = mint ? "Mint: " + mint : "No coin selected yet.";
+
+    const dexOpen = document.getElementById("insp-dex-open");
+    const bmOpen = document.getElementById("insp-bubble-open");
+    const pumpOpen = document.getElementById("insp-pump-open");
+    if (dexOpen) dexOpen.href = mint ? "https://dexscreener.com/solana/" + mint : "#";
+    if (bmOpen) bmOpen.href = mint ? bmMapUrl(mint) : "#";
+    if (pumpOpen) pumpOpen.href = mint ? "https://pump.fun/coin/" + mint : "#";
+
+    const iframe = document.getElementById("insp-dex-iframe");
+    const empty = document.getElementById("insp-dex-empty");
+    if (iframe) {
+      if (mint && state.inspDexMint !== mint) {
+        state.inspDexMint = mint;
+        iframe.src = "https://dexscreener.com/solana/" + encodeURIComponent(mint) + "?embed=1&theme=dark&trades=0&info=0";
+        iframe.hidden = false;
+        if (empty) empty.hidden = true;
+      } else if (!mint) {
+        iframe.hidden = true;
+        if (empty) empty.hidden = false;
+      }
+    }
+    renderBubbleCard();
+    renderPumpCard();
+    if (mint && state.inspDataMint !== mint) {
+      state.inspDataMint = mint;
+      loadInspectorData(mint);
+    }
+  }
+
+  async function loadInspectorData(mint) {
+    const jobs = [];
+    jobs.push((async () => {
+      try {
+        const res = await fetch(DEX_BATCH_URL + mint, { cache: "no-store" });
+        if (!res.ok) return;
+        const pairs = await res.json();
+        if (!Array.isArray(pairs) || !pairs.length) return;
+        let best = null;
+        for (const p of pairs) {
+          const liq = Number((p.liquidity && p.liquidity.usd) || 0);
+          if (!best || liq > best.liq) best = { p, liq };
+        }
+        rememberPair(mint, best.p);
+      } catch (_e) {}
+    })());
+    if (!state.holderInfo.has(mint)) {
+      jobs.push((async () => {
+        try {
+          const res = await fetch(RUGCHECK_URL + mint + "/report", { cache: "no-store" });
+          if (!res.ok) { state.holderInfo.set(mint, { error: true }); return; }
+          state.holderInfo.set(mint, summarizeHolders(await res.json()));
+        } catch (_e) {
+          state.holderInfo.set(mint, { error: true });
+        }
+      })());
+    }
+    if (!state.bmAvail.has(mint)) {
+      jobs.push((async () => {
+        try {
+          const res = await fetch(BM_AVAIL_URL + mint, { cache: "no-store" });
+          if (!res.ok) { state.bmAvail.set(mint, null); return; }
+          const d = await res.json();
+          state.bmAvail.set(mint, typeof d.availability === "boolean" ? d.availability : null);
+        } catch (_e) {
+          state.bmAvail.set(mint, null);
+        }
+      })());
+    }
+    await Promise.all(jobs);
+    if (state.selectedMint === mint) {
+      renderInspectorPills();
+      const symEl = document.getElementById("insp-symbol");
+      if (symEl) symEl.textContent = symbolForMint(mint);
+      renderBubbleCard();
+      renderPumpCard();
+    }
+  }
+
+  function summarizeHolders(d) {
+    const known = d.knownAccounts || {};
+    const markets = new Set();
+    for (const mk of d.markets || []) {
+      if (mk && mk.pubkey) markets.add(mk.pubkey);
+      for (const k of ["liquidityA", "liquidityB"]) if (mk && mk[k]) markets.add(mk[k]);
+    }
+    const isPool = (h) => {
+      for (const a of [h.address, h.owner]) {
+        if (!a) continue;
+        if (markets.has(a)) return true;
+        const k = known[a];
+        if (k && /AMM|LOCKER|POOL/i.test(String(k.type || "") + " " + String(k.name || ""))) return true;
+      }
+      return false;
+    };
+    const holders = Array.isArray(d.topHolders) ? d.topHolders : [];
+    const nonPool = holders.filter((h) => !isPool(h));
+    const top10 = nonPool.slice(0, 10);
+    const top10Pct = top10.reduce((s, h) => s + Number(h.pct || 0), 0);
+    let insiderPct = null;
+    if (Array.isArray(d.insiderNetworks) && d.insiderNetworks.length) {
+      const supply = Number(d.token && d.token.supply) || 0;
+      const amt = d.insiderNetworks.reduce((s, n) => s + Number(n.tokenAmount || 0), 0);
+      insiderPct = supply > 0 ? (amt / supply) * 100 : null;
+    }
+    return {
+      top10Pct: top10.length ? top10Pct : null,
+      largestPct: top10.length ? Number(top10[0].pct || 0) : null,
+      poolPct: holders.filter(isPool).reduce((s, h) => s + Number(h.pct || 0), 0),
+      holders: d.totalHolders != null ? Number(d.totalHolders) : null,
+      insidersDetected: d.graphInsidersDetected != null ? Number(d.graphInsidersDetected) : null,
+      insiderPct,
+    };
+  }
+
+  function pill(label, value, cls) {
+    return '<span class="bm-pill ' + (cls || "") + '"><span class="bm-pill-label">' + esc(label) + '</span><strong class="num">' + esc(value) + '</strong></span>';
+  }
+
+  function pctText(v) {
+    return v == null || !Number.isFinite(Number(v)) ? "--" : Number(v).toFixed(1) + "%";
+  }
+
+  function renderBubbleCard() {
+    const pillsEl = document.getElementById("insp-bm-pills");
+    const card = document.getElementById("insp-bm-card");
+    if (!pillsEl || !card) return;
+    const mint = state.selectedMint;
+    if (!mint) {
+      pillsEl.innerHTML = "";
+      card.innerHTML = '<div class="widget-empty">Select a coin to see its holder check.</div>';
+      return;
+    }
+    const scan = scannerRowFor(mint);
+    const h = state.holderInfo.get(mint);
+    const avail = state.bmAvail.get(mint);
+    const bmScore = scan && scan.bubblemaps_score != null ? Number(scan.bubblemaps_score) : null;
+    const top10 = h && h.top10Pct != null ? h.top10Pct : null;
+    const cluster = scan && scan.cluster_pct != null ? Number(scan.cluster_pct) : (h && h.insiderPct != null ? h.insiderPct : null);
+    const source = bmScore != null ? "Bubblemaps"
+      : (scan && scan.distribution_source ? String(scan.distribution_source).replace(/_/g, " ")
+      : (h && !h.error ? "Holder snapshot (RugCheck)" : "--"));
+
+    let clusterText = pctText(cluster);
+    if (cluster == null && h && h.insidersDetected != null) clusterText = h.insidersDetected > 0 ? h.insidersDetected + " insider groups" : "None detected";
+
+    pillsEl.innerHTML = [
+      pill("Decentralization score", bmScore != null && Number.isFinite(bmScore) ? bmScore.toFixed(0) : "Not published", bmScore != null ? "" : "muted"),
+      pill("Cluster", clusterText, cluster != null && cluster >= 25 ? "bad" : ""),
+      pill("Top 10 holders", pctText(top10), top10 != null && top10 >= 40 ? "bad" : top10 != null && top10 <= 25 ? "good" : ""),
+      pill("Source", source),
+    ].join("");
+
+    let verdict = "Loading holder data...";
+    let vcls = "";
+    if (top10 != null) {
+      if (top10 <= 25 && !(cluster >= 25)) { verdict = "Spread out: top 10 wallets hold " + pctText(top10) + " of supply (not counting the trading pool)."; vcls = "good"; }
+      else if (top10 >= 40 || cluster >= 25) { verdict = "Concentrated: top 10 wallets hold " + pctText(top10) + " of supply. A few wallets could dump hard."; vcls = "bad"; }
+      else { verdict = "Moderate: top 10 wallets hold " + pctText(top10) + " of supply."; }
+    } else if (h && h.error) {
+      verdict = "Holder snapshot unavailable right now. Open the Bubblemaps map for the full picture.";
+    }
+
+    const rows = [];
+    if (h && !h.error) {
+      rows.push(["Largest wallet (non-pool)", pctText(h.largestPct)]);
+      rows.push(["Trading pool share", pctText(h.poolPct)]);
+      rows.push(["Total holders", h.holders != null ? h.holders.toLocaleString("en-US") : "--"]);
+      rows.push(["Insider groups flagged", h.insidersDetected != null ? String(h.insidersDetected) : "--"]);
+    }
+    if (scan && scan.distribution_label) rows.push(["Bot holder check", String(scan.distribution_label).replace(/_/g, " ")]);
+    rows.push(["Bubblemaps map indexed", avail === true ? "Yes" : avail === false ? "Not indexed yet" : "Checking..."]);
+
+    card.innerHTML = '<div class="bm-card">' +
+      '<div class="bm-visual" aria-hidden="true"><span class="bubble b1"></span><span class="bubble b2"></span><span class="bubble b3"></span><span class="bubble b4"></span><span class="bubble b5"></span><span class="bubble b6"></span></div>' +
+      '<p class="bm-verdict ' + vcls + '">' + esc(verdict) + '</p>' +
+      '<div class="kv-list">' + rows.map((kv) => '<div class="kv"><span>' + esc(kv[0]) + '</span><strong class="num">' + esc(kv[1]) + '</strong></div>').join("") + '</div>' +
+      '<p class="widget-note">Bubblemaps only lets its own site and approved partners show the map inside another page, so the live map opens in a new tab.</p>' +
+      '<div class="widget-actions"><a class="big-btn btn-bubble" href="' + esc(bmMapUrl(mint)) + '" target="_blank" rel="noopener">Open Bubblemaps Map</a></div>' +
+      '</div>';
+  }
+
+  function renderPumpCard() {
+    const card = document.getElementById("insp-pump-card");
+    if (!card) return;
+    const mint = state.selectedMint;
+    if (!mint) {
+      card.innerHTML = '<div class="widget-empty">Select a coin to see its Pump.fun dashboard.</div>';
+      return;
+    }
+    const d = state.coinDetails.get(mint) || {};
+    const live = state.livePrices.get(mint) || {};
+    const scan = scannerRowFor(mint) || {};
+    const price = live.priceUsd || d.priceUsd || null;
+    const mcap = live.mcapUsd || d.mcapUsd || scan.mcap_usd || null;
+    const liq = live.liquidityUsd || d.liquidityUsd || scan.liquidity_usd || null;
+    // Prefer the live DexScreener pair snapshot (refreshed every 15s) over the bot's
+    // older scan snapshot, so a coin that has gone quiet shows its current 5m volume.
+    const hasLive = d.vol5m != null && d.ts;
+    const vol5m = hasLive ? d.vol5m : (scan.volume_5m_usd != null ? scan.volume_5m_usd : live.vol5m);
+    const flowRow = hasLive ? {
+      volume_5m_usd: vol5m,
+      buys_5m: d.buys5m,
+      sells_5m: d.sells5m,
+    } : {
+      volume_5m_usd: vol5m,
+      buys_5m: scan.buys_5m,
+      sells_5m: scan.sells_5m,
+      buy_vol_5m_usd: scan.buy_vol_5m_usd,
+      sell_vol_5m_usd: scan.sell_vol_5m_usd,
+      buy_vol_pct: scan.buy_vol_pct,
+      vol_flow_label: scan.vol_flow_label,
+    };
+    const f = flowInfo(flowRow);
+    const tradesKnown = flowRow.buys_5m != null || flowRow.sells_5m != null;
+    const trades = (Number(flowRow.buys_5m) || 0) + (Number(flowRow.sells_5m) || 0);
+    const tradesText = trades ? trades.toLocaleString("en-US") : (tradesKnown ? "0" : "--");
+    const age = d.pairCreatedAt ? fmtAge(Math.max(0, (Date.now() - d.pairCreatedAt) / 60000)) : "--";
+    const stage = d.dexId ? (d.dexId === "pumpfun" ? "On Pump.fun" : d.dexId === "pumpswap" ? "Graduated to PumpSwap" : d.dexId) : "--";
+    const chg = (v) => v == null || !Number.isFinite(Number(v)) ? "--" : fmtPct(Number(v));
+    const chgCls = (v) => Number(v) > 0 ? "pos" : Number(v) < 0 ? "neg" : "";
+    const dead = !(Number(vol5m) > 0);
+
+    card.innerHTML = '<div class="pump-card">' +
+      '<div class="pump-head"><div><div class="pump-sym">' + esc(symbolForMint(mint)) + '</div><div class="pump-name">' + esc(d.name || "") + '</div></div>' +
+      '<span class="tier-badge tier-lotto">' + esc(stage) + '</span></div>' +
+      '<div class="pump-price num">' + fmtPrice(price) + '</div>' +
+      '<div class="pump-stats">' +
+      '<div class="kv"><span>Market Cap</span><strong class="num">' + fmtUsd(mcap) + '</strong></div>' +
+      '<div class="kv"><span>Liquidity</span><strong class="num">' + fmtUsd(liq) + '</strong></div>' +
+      '<div class="kv"><span>5m Volume</span><strong class="num ' + (dead ? "neg" : "") + '">' + fmtUsd(vol5m || 0) + (dead ? " (dead)" : "") + '</strong></div>' +
+      '<div class="kv"><span>5m Trades</span><strong class="num">' + tradesText + '</strong></div>' +
+      '<div class="kv"><span>5m Change</span><strong class="num ' + chgCls(d.chg5m) + '">' + chg(d.chg5m) + '</strong></div>' +
+      '<div class="kv"><span>1h Change</span><strong class="num ' + chgCls(d.chg1h) + '">' + chg(d.chg1h) + '</strong></div>' +
+      '<div class="kv"><span>Age</span><strong class="num">' + esc(age) + '</strong></div>' +
+      '<div class="kv"><span>1h Volume</span><strong class="num">' + (d.vol1h != null ? fmtUsd(d.vol1h) : "--") + '</strong></div>' +
+      '</div>' +
+      '<div class="pump-flow"><div class="flow-top"><span>5m Buy vs. Sell Volume</span>' + (f && f.buyPct != null ? '<span class="num">' + f.buyPct.toFixed(0) + '% buys</span>' : "") + '</div>' +
+      flowCellHtml(flowRow) + '</div>' +
+      '<p class="widget-note">Pump.fun blocks other sites from showing its coin page inside a frame, so this live card uses the same market data and links straight to Pump.fun.</p>' +
+      '<div class="widget-actions">' +
+      '<a class="big-btn btn-pump" href="https://pump.fun/coin/' + esc(mint) + '" target="_blank" rel="noopener">Open on Pump.fun</a>' +
+      '<a class="big-btn btn-ghost" href="https://pump.fun/" target="_blank" rel="noopener">Pump.fun Explore</a>' +
+      '</div></div>';
+  }
+
+  function inspectMint(mint, scroll) {
+    selectToken(mint, false);
+    if (scroll) {
+      const el = document.getElementById("coin-inspector");
+      if (el) el.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+  }
+
+  function bindInspectorEvents() {
+    document.querySelectorAll("[data-insp-layout]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.inspLayout = btn.dataset.inspLayout;
+        try { localStorage.setItem("inspLayout", state.inspLayout); } catch (_e) {}
+        applyInspLayout();
+      });
+    });
+    const form = document.getElementById("mint-form");
+    if (form) {
+      form.addEventListener("submit", (e) => {
+        e.preventDefault();
+        const input = document.getElementById("mint-input");
+        let v = String(input.value || "").trim();
+        const m = v.match(/[1-9A-HJ-NP-Za-km-z]{32,44}/);
+        if (m) v = m[0];
+        if (!BASE58_RE.test(v)) {
+          showToast("That does not look like a Solana mint address.");
+          return;
+        }
+        if (!state.manualMints.some((x) => x.mint === v)) state.manualMints.unshift({ mint: v });
+        state.manualMints = state.manualMints.slice(0, 5);
+        input.value = "";
+        inspectMint(v, true);
+        showToast("Inspecting " + shortMint(v));
+      });
+    }
+    const dead = document.getElementById("show-dead-toggle");
+    if (dead) {
+      dead.checked = state.showDead;
+      dead.addEventListener("change", () => {
+        state.showDead = dead.checked;
+        try { localStorage.setItem("showDeadCoins", state.showDead ? "1" : "0"); } catch (_e) {}
+        renderScanner();
+        renderMarketFeed();
+      });
+    }
+    document.addEventListener("click", (e) => {
+      const pillBtn = e.target.closest("[data-inspect-mint]");
+      if (pillBtn) inspectMint(pillBtn.dataset.inspectMint, false);
+    });
+  }
+
+
   // ---------- Boot ----------
   async function boot() {
     bindEvents();
+    bindInspectorEvents();
     await fetchBotState(true);
     await fetchLivePrices();
     connectPumpPortalWs();
-    fetchDexTrending();
+    fetchDexTrending().then(() => refreshScannerFallback());
 
     // 12s Gist poll (ETag conditional so 304 does not burn rate limit)
     setInterval(() => fetchBotState(false), 12000);
@@ -1087,7 +1703,14 @@
       updatePricePill();
     }, 1000);
     // 60s refresh for trending DEX Listed market feed
-    setInterval(fetchDexTrending, 60000);
+    setInterval(() => fetchDexTrending().then(() => refreshScannerFallback()), 60000);
+    // Refresh the inspected coin's Pump.fun card + holder data every 15s
+    setInterval(() => {
+      if (state.selectedMint) {
+        state.holderInfo.delete(state.selectedMint);
+        loadInspectorData(state.selectedMint);
+      }
+    }, 15000);
   }
 
   boot();
