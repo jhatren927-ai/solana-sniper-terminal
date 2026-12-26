@@ -1,0 +1,266 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#0b0e14" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Sniper Terminal" />
+  <meta name="description" content="Real-time Solana memecoin trading terminal: live PumpPortal order flow, 3-column Pulse, and memecoin quant analytics." />
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="icon" href="./icon.svg" type="image/svg+xml" />
+  <link rel="apple-touch-icon" href="./apple-touch-icon.png" />
+  <title>Solana Sniper Terminal — Live Pulse &amp; Memecoin Quant</title>
+  <link rel="stylesheet" href="./styles.css" />
+  <script src="https://unpkg.com/lightweight-charts@4.2.1/dist/lightweight-charts.standalone.production.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-left">
+      <div class="brand">
+        <span class="brand-dot" id="ws-dot"></span>
+        <span class="brand-title">SOLANA TERMINAL</span>
+        <span class="pill pill-ws" id="ws-status">CONNECTING</span>
+        <span class="pill pill-muted" id="mode-badge" title="Data mode">--</span>
+      </div>
+      <div class="live-metrics">
+        <span class="pill pill-muted" id="pump-status" title="PumpPortal WebSocket Upstream">PUMP: --</span>
+        <span class="pill pill-mono" id="tps-counter">0.0 t/s</span>
+        <span class="pill pill-mono" id="sol-price">SOL $--</span>
+      </div>
+    </div>
+
+    <div class="topbar-center">
+      <div class="acct-stat">
+        <span class="acct-label">EQUITY</span>
+        <span class="acct-val" id="hdr-equity">$--</span>
+      </div>
+      <div class="acct-stat">
+        <span class="acct-label">TODAY PNL</span>
+        <span class="acct-val" id="hdr-pnl">$--</span>
+      </div>
+      <div class="cap-widget" title="Daily Loss Circuit Breaker">
+        <div class="cap-row">
+          <span class="acct-label">DAILY CAP</span>
+          <span class="cap-text" id="hdr-cap-text">$0 / $40</span>
+        </div>
+        <div class="cap-bar-bg">
+          <div class="cap-bar-fill" id="hdr-cap-fill"></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="topbar-right">
+      <input type="text" id="search-input" class="search-input" placeholder="Filter symbol / mint (/)" autocomplete="off" />
+      <select id="source-filter" class="select-input" title="Token Source">
+        <option value="all">All Sources</option>
+        <option value="live">Live Stream</option>
+        <option value="bot">Bot Scans</option>
+      </select>
+      <label class="btn btn-secondary" title="Import fresh dashboard_latest.json">
+        Import JSON
+        <input type="file" id="import-file" accept=".json,application/json" hidden />
+      </label>
+    </div>
+  </header>
+
+  <nav class="subnav">
+    <div class="tabs">
+      <button class="tab active" data-view="pulse"><span class="lbl-full">1 · Live Pulse &amp; Tape</span><span class="lbl-short">1 · Pulse &amp; Tape</span></button>
+      <button class="tab" data-view="chart"><span class="lbl-full">2 · Live Chart &amp; Order Flow</span><span class="lbl-short">2 · Chart</span></button>
+      <button class="tab" data-view="analytics"><span class="lbl-full">3 · Memecoin Quant Analytics</span><span class="lbl-short">3 · Quant Analytics</span></button>
+    </div>
+    <div class="subnav-meta">
+      <span id="snapshot-meta">Snapshot: loading...</span>
+    </div>
+  </nav>
+
+  <main class="main">
+    <!-- VIEW 1: LIVE PULSE + VIRTUALIZED TAPE -->
+    <section id="view-pulse" class="view active">
+      <div class="mobile-phase-tabs" id="mobile-phase-tabs" role="tablist" aria-label="Pulse phase">
+        <button class="mphase active" data-mphase="bonding"><span class="col-dot dot-cyan"></span>Bonding <span class="mcount" id="mcount-bonding">0</span></button>
+        <button class="mphase" data-mphase="graduating"><span class="col-dot dot-gold"></span>Graduating <span class="mcount" id="mcount-graduating">0</span></button>
+        <button class="mphase" data-mphase="migrated"><span class="col-dot dot-green"></span>Migrated <span class="mcount" id="mcount-migrated">0</span></button>
+        <button class="mphase" data-mphase="tape"><span class="col-dot dot-purple"></span>Tape <span class="mcount" id="mcount-tape">0</span></button>
+      </div>
+      <div class="pulse-layout" data-mphase="bonding">
+        <div class="pulse-columns">
+          <div class="pulse-col" data-phase="bonding">
+            <div class="col-header">
+              <span class="col-dot dot-cyan"></span>
+              <span class="col-title">Early Bonding Curve</span>
+              <span class="col-sub">&lt;$35k</span>
+              <span class="col-count" id="count-bonding">0</span>
+            </div>
+            <div class="col-body" id="col-bonding"></div>
+          </div>
+
+          <div class="pulse-col" data-phase="graduating">
+            <div class="col-header">
+              <span class="col-dot dot-gold"></span>
+              <span class="col-title">Graduating / Final Stretch</span>
+              <span class="col-sub">$35k–$69k</span>
+              <span class="col-count" id="count-graduating">0</span>
+            </div>
+            <div class="col-body" id="col-graduating"></div>
+          </div>
+
+          <div class="pulse-col" data-phase="migrated">
+            <div class="col-header">
+              <span class="col-dot dot-green"></span>
+              <span class="col-title">Migrated / Post-Grad</span>
+              <span class="col-sub">$69k+</span>
+              <span class="col-count" id="count-migrated">0</span>
+            </div>
+            <div class="col-body" id="col-migrated"></div>
+          </div>
+        </div>
+
+        <aside class="tape-panel">
+          <div class="col-header">
+            <span class="col-dot dot-purple"></span>
+            <span class="col-title">Live Order Tape</span>
+            <span class="col-sub">Virtualized</span>
+            <span class="col-count" id="count-tape">0</span>
+          </div>
+          <div class="tape-head">
+            <span>SIDE</span>
+            <span>SYM</span>
+            <span class="num">SOL</span>
+            <span class="num">USD</span>
+            <span>WALLET</span>
+            <span class="num">TIME</span>
+          </div>
+          <div class="tape-viewport" id="tape-viewport">
+            <div class="tape-spacer" id="tape-spacer">
+              <div class="tape-rows" id="tape-rows"></div>
+            </div>
+          </div>
+        </aside>
+      </div>
+    </section>
+
+    <!-- VIEW 2: LIVE TOKEN CHART & ORDER FLOW -->
+    <section id="view-chart" class="view">
+      <div class="chart-switcher" id="chart-switcher"></div>
+      <div class="chart-layout">
+        <div class="chart-main">
+          <div class="chart-toolbar">
+            <div class="chart-token-info">
+              <span class="chart-sym" id="chart-sym">Select a token</span>
+              <span class="chart-mint" id="chart-mint" title="Click to copy mint">--</span>
+              <span class="pill pill-muted" id="chart-phase">--</span>
+            </div>
+            <div class="chart-stats">
+              <div class="cstat"><span>MCAP</span><strong id="chart-mcap">--</strong></div>
+              <div class="cstat"><span>LIQ</span><strong id="chart-liq">--</strong></div>
+              <div class="cstat"><span>5M VOL</span><strong id="chart-vol5m">--</strong></div>
+              <div class="cstat"><span>5M B/S</span><strong id="chart-bs5m">--</strong></div>
+            </div>
+            <div class="chart-actions">
+              <div class="seg-toggle">
+                <button class="seg-btn active" data-mode="mcap">MCap</button>
+                <button class="seg-btn" data-mode="price">Price</button>
+              </div>
+              <a class="link-btn" id="chart-dex" href="#" target="_blank" rel="noopener">DexScreener</a>
+              <a class="link-btn" id="chart-pump" href="#" target="_blank" rel="noopener">Pump.fun</a>
+              <a class="link-btn" id="chart-solscan" href="#" target="_blank" rel="noopener">Solscan</a>
+            </div>
+          </div>
+          <div class="chart-stage" id="chart-stage">
+            <div id="lw-chart" class="lw-chart"></div>
+            <canvas id="fallback-chart" class="fallback-chart" hidden></canvas>
+          </div>
+        </div>
+
+        <aside class="token-tape-panel">
+          <div class="col-header">
+            <span class="col-dot dot-green"></span>
+            <span class="col-title">Token Order Flow</span>
+            <span class="col-count" id="token-tape-count">0</span>
+          </div>
+          <div class="tape-head">
+            <span>SIDE</span>
+            <span class="num">SOL</span>
+            <span class="num">USD</span>
+            <span class="num">MCAP</span>
+            <span>WALLET</span>
+            <span class="num">TIME</span>
+          </div>
+          <div class="token-tape-body" id="token-tape-body"></div>
+        </aside>
+      </div>
+    </section>
+
+    <!-- VIEW 3: MEMECOIN QUANT ANALYTICS -->
+    <section id="view-analytics" class="view">
+      <div class="kpi-strip" id="quant-kpis"></div>
+
+      <div class="analytics-grid-2">
+        <div class="panel">
+          <div class="panel-header">
+            <div>
+              <h3>MFE vs. MAE Excursion Scatter</h3>
+              <p class="panel-sub">X = Worst Dip from Entry (MAE %) · Y = Peak Gain from Entry (MFE %) · Hover dots for trade details</p>
+            </div>
+          </div>
+          <div class="scatter-wrap">
+            <canvas id="mfe-mae-canvas"></canvas>
+            <div id="scatter-tooltip" class="scatter-tooltip" hidden></div>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-header">
+            <div>
+              <h3>Entry-Timing Leakage (Spotted Runners)</h3>
+              <p class="panel-sub">First-Seen MCap → Entry / Peak / Current MCap · Exact missed or chased multiples</p>
+            </div>
+          </div>
+          <div class="leakage-list" id="leakage-list"></div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-header">
+          <div>
+            <h3>Inline Trade P&amp;L Sparkline Cards</h3>
+            <p class="panel-sub">Every trade's running P&amp;L curve, MFE/MAE excursion, basket tier, and 1-click links</p>
+          </div>
+        </div>
+        <div class="spark-grid" id="spark-grid"></div>
+      </div>
+
+      <div class="analytics-grid-2">
+        <div class="panel">
+          <div class="panel-header">
+            <div>
+              <h3>Risk-Basket Attribution &amp; Expectancy</h3>
+              <p class="panel-sub">Gold ($32) vs Standard ($20) vs Lotto ($8) vs Legacy performance breakdown</p>
+            </div>
+          </div>
+          <div id="basket-table-wrap"></div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-header">
+            <div>
+              <h3>Adaptive Rule Engine &amp; Tuning Log</h3>
+              <p class="panel-sub" id="adaptive-sub">Active parameter overrides and recent auto-tuning adjustments</p>
+            </div>
+          </div>
+          <div id="adaptive-wrap"></div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <div id="toast" class="toast" hidden></div>
+  <script src="./latest_snapshot.js"></script>
+  <script src="./analytics.js"></script>
+  <script src="./app.js"></script>
+</body>
+</html>

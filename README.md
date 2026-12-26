@@ -37,3 +37,14 @@ chmod +x start.sh && ./start.sh
 ```bash
 .venv/bin/pytest -v
 ```
+
+
+## Live URL (Chrome OS, iPhone, any browser, no install)
+
+Open https://jhatren927-ai.github.io/solana-sniper-terminal/
+
+This is the same terminal running in Direct Browser Live Mode: the browser opens its own WebSocket to PumpPortal (live launches and migrations) and polls DexScreener every 5 seconds (live mcap, liquidity, volume, buy/sell flow, SOL price). Nothing is installed and no server runs. On iPhone, use Share, then Add to Home Screen, to launch it like an app.
+
+Bot paper-trading analytics load from the bundled docs/latest_snapshot.json. Use Import JSON to load a newer dashboard_latest.json; it is read locally in the browser and remembered on that device.
+
+Note: PumpPortal currently requires a paid API key for per-token trade streams (subscribeTokenTrade). The browser still requests them, and when PumpPortal declines, the order tape shows live CREATE/MIGRATE events plus DexScreener 5-second buy/sell flow rows (labeled +NB / +NS, wallet column "5s flow"). The local FastAPI server (start.bat / start.sh) is unchanged.
