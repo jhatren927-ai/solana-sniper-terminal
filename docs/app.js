@@ -182,8 +182,10 @@
       const pairs = Array.isArray(j && j.pairs) ? j.pairs : [];
       const bestByMint = new Map();
       for (const p of pairs) {
-        if (!p || p.chainId !== "solana" || !p.baseToken || !p.baseToken.address) continue;
+        if (!p || !p.baseToken || !p.baseToken.address) continue;
         const m = p.baseToken.address;
+        const isEvm = m.startsWith("0x");
+        if (!isEvm && p.chainId !== "solana") continue;
         const liq = num(p.liquidity && p.liquidity.usd) || 0;
         const prev = bestByMint.get(m);
         if (!prev || liq > (num(prev.liquidity && prev.liquidity.usd) || 0)) {
@@ -869,9 +871,9 @@
     $("insp-sub-metrics").textContent = "Liq " + fmtUsd(liq, false) + " · MCap " + fmtUsd(mcap, false) + " · Age " + fmtAge(age);
 
     $("insp-links").innerHTML =
-      '<a class="ext-link" href="https://dexscreener.com/solana/' + esc(mint) + '" target="_blank" rel="noopener">DexScreener ↗</a>' +
+      '<a class="ext-link" href="https://dexscreener.com/' + esc(chainFor(mint)) + '/' + esc(mint) + '" target="_blank" rel="noopener">DexScreener ↗</a>' +
       '<a class="ext-link" href="https://v2.bubblemaps.io/map?chain=solana&address=' + esc(mint) + '" target="_blank" rel="noopener">Bubblemaps ↗</a>' +
-      '<a class="ext-link" href="https://pump.fun/coin/' + esc(mint) + '" target="_blank" rel="noopener">Pump.fun ↗</a>';
+      '<a class="ext-link" href="https://pump.fun/coin/' + esc(mint) + (chainFor(mint) !== "solana" ? "?chain=" + esc(chainFor(mint)) : "") + '" target="_blank" rel="noopener">Pump.fun ↗</a>';
 
     // Risk Gauge (0-10)
     const risk = dec && dec.risk_score_10 != null ? dec.risk_score_10 : (rad && rad.risk_score_10 != null ? rad.risk_score_10 : null);
@@ -941,9 +943,15 @@
     return pa || mint;
   }
 
+  function chainFor(mint) {
+    const dp = state.dexPairs.get(mint);
+    if (dp && dp.chainId) return dp.chainId;
+    return (mint && String(mint).startsWith("0x")) ? "ink" : "solana";
+  }
+
   function tvChartSrc(mint, pair) {
     const target = lockedPairFor(mint, pair) || mint;
-    return "https://dexscreener.com/solana/" + encodeURIComponent(target) +
+    return "https://dexscreener.com/" + encodeURIComponent(chainFor(mint)) + "/" + encodeURIComponent(target) +
       "?embed=1&loadChartSettings=0&trades=" + (state.showTrades ? 1 : 0) +
       "&tabs=0&info=0&chartLeftToolbar=1&chartTheme=dark&theme=dark&chartStyle=1&chartType=" + state.chartType +
       "&interval=5";
@@ -960,7 +968,7 @@
       frame.dataset.mint = mint;
     }
     const link = $("tv-dex-link");
-    if (link) link.href = "https://dexscreener.com/solana/" + encodeURIComponent(lockedPairFor(mint, pair) || mint);
+    if (link) link.href = "https://dexscreener.com/" + encodeURIComponent(chainFor(mint)) + "/" + encodeURIComponent(lockedPairFor(mint, pair) || mint);
     document.querySelectorAll("[data-chart-type]").forEach(b => b.classList.toggle("active", b.dataset.chartType === state.chartType));
     document.querySelectorAll("[data-chart-trades]").forEach(b => b.classList.toggle("active", (b.dataset.chartTrades === "1") === state.showTrades));
     renderExternalLiveView(mint, pair);
