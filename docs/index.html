@@ -11,7 +11,7 @@
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" type="image/svg+xml" href="./icon.svg" />
   <link rel="apple-touch-icon" href="./apple-touch-icon.png" />
-  <link rel="stylesheet" href="./styles.css?v=20261226f" />
+  <link rel="stylesheet" href="./styles.css?v=20261226g" />
 </head>
 <body>
   <!-- 1. COMPACT TOP BAR -->
@@ -20,6 +20,7 @@
       <span class="dot" id="sync-dot" title="Live sync status"></span>
       <span class="brand-name">Solana Sniper</span>
       <span class="mode" id="mode-badge">Paper</span>
+      <span class="mode approval-pill" id="approval-pill" hidden>Approval Mode: ON</span>
     </div>
     <dl class="stats">
       <div class="stat"><dt>Equity</dt><dd class="num" id="kpi-equity">--</dd></div>
@@ -32,6 +33,15 @@
   </header>
 
   <main class="page">
+    <!-- Pending trade approvals (only shown while something waits for Justin's yes) -->
+    <section class="panel approval-strip" id="approval-strip" aria-label="Waiting for your approval" hidden>
+      <div class="panel-head">
+        <h2>Waiting for Your Approval <span class="count num" id="approval-count">0</span></h2>
+        <span class="hint">Reply yes or skip in chat</span>
+      </div>
+      <div class="approval-list" id="approval-list"></div>
+    </section>
+
     <!-- 2. OPEN POSITIONS + EXIT PLAN -->
     <section class="panel" id="positions" aria-label="Open positions and exit plan">
       <div class="panel-head">
@@ -135,12 +145,12 @@
     </section>
 
     <!-- 5. SCANNER PANEL -->
-    <section class="panel" id="bottom-panel" aria-label="Scanner, review queue, and skips">
+    <section class="panel" id="bottom-panel" aria-label="Clean radar, review queue, and filtered skips">
       <div class="panel-head tabs-head">
         <div class="tabs" role="tablist">
-          <button class="tab active" role="tab" data-tab="scanner" aria-selected="true">Active Scanner <span class="count num" id="scanner-count">0</span></button>
+          <button class="tab active" role="tab" data-tab="scanner" aria-selected="true">Clean Radar <span class="count num" id="scanner-count">0</span></button>
           <button class="tab" role="tab" data-tab="review" aria-selected="false">Review Queue (Ask Justin) <span class="count num" id="review-count">0</span></button>
-          <button class="tab" role="tab" data-tab="skips" aria-selected="false">Recent Skips <span class="count num" id="skips-count">0</span></button>
+          <button class="tab" role="tab" data-tab="skips" aria-selected="false">Filtered / Skips <span class="count num" id="skips-count">0</span></button>
         </div>
       </div>
 
@@ -158,7 +168,7 @@
                 <th>Bot</th>
               </tr>
             </thead>
-            <tbody id="scanner-tbody"><tr><td colspan="7" class="empty">Loading scanner…</td></tr></tbody>
+            <tbody id="scanner-tbody"><tr><td colspan="7" class="empty">Loading clean radar…</td></tr></tbody>
           </table>
         </div>
       </div>
@@ -183,11 +193,17 @@
       </div>
 
       <div class="tab-body" id="tab-skips" role="tabpanel" hidden>
+        <div class="skip-filters pills" role="tablist" aria-label="Skip category">
+          <button class="pill active" data-skipfilter="FILTERED" aria-selected="true">Filtered <span class="count num" id="skip-filtered-count">0</span></button>
+          <button class="pill" data-skipfilter="SCAM / BOT" aria-selected="false">Scam / Bot <span class="count num" id="skip-scam-count">0</span></button>
+          <button class="pill" data-skipfilter="ALL" aria-selected="false">All <span class="count num" id="skip-all-count">0</span></button>
+        </div>
         <div class="table-wrap">
           <table class="tbl">
             <thead>
               <tr>
                 <th>Coin</th>
+                <th>Category</th>
                 <th>Skip Reason</th>
                 <th class="num">Market Cap</th>
                 <th class="num">5m Vol</th>
@@ -196,7 +212,7 @@
                 <th class="num">Seen (PT)</th>
               </tr>
             </thead>
-            <tbody id="skips-tbody"><tr><td colspan="7" class="empty">Loading skips…</td></tr></tbody>
+            <tbody id="skips-tbody"><tr><td colspan="8" class="empty">Loading skips…</td></tr></tbody>
           </table>
         </div>
       </div>
@@ -204,6 +220,6 @@
   </main>
 
   <div id="toast" class="toast" hidden></div>
-  <script src="./app.js?v=20261226f"></script>
+  <script src="./app.js?v=20261226g"></script>
 </body>
 </html>

@@ -213,3 +213,18 @@ button { font: inherit; color: inherit; }
   #ledger-tx .x-amount { grid-column: 4; grid-row: 2; font-size: 12px; }
   #ledger-tx .x-price, #ledger-tx .x-fee { display: none; }
 }
+
+/* Clean Radar / approvals (SOL-40) */
+.approval-pill { border-color: #d9a441; color: #f3c969; background: rgba(217, 164, 65, 0.12); }
+.approval-strip { border-color: #d9a441; background: rgba(217, 164, 65, 0.07); }
+.approval-strip h2 { color: #f3c969; }
+.approval-list { display: flex; flex-direction: column; gap: 6px; padding: 8px 12px 12px; }
+.approval-item { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; cursor: pointer; font-size: 13px; }
+.approval-item:hover { border-color: #d9a441; }
+.approval-reason { color: var(--muted); flex: 1 1 220px; min-width: 0; overflow-wrap: anywhere; }
+.skip-filters { padding: 10px 12px 2px; flex-wrap: wrap; }
+.cat-badge { display: inline-block; font-size: 11px; font-weight: 700; border-radius: 5px; padding: 1px 7px; border: 1px solid var(--line); white-space: nowrap; }
+.cat-scam { color: #ff8a8a; border-color: rgba(255, 107, 107, 0.45); background: rgba(255, 107, 107, 0.1); }
+.cat-filtered { color: #9cc4ff; border-color: rgba(90, 162, 255, 0.45); background: rgba(90, 162, 255, 0.1); }
+.reason-block { display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; line-height: 1.4; padding: 8px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+.reason-block strong { color: var(--muted); font-weight: 600; }

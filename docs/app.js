@@ -68,6 +68,7 @@
     inspDexMint: null,
     tab: "scanner",
     ledger: "closed",
+    skipFilter: "FILTERED",
     jupPrices: new Map(),   // mint -> { priceUsd, ts }
     dexPairs: new Map(),    // mint -> live DexScreener pair snapshot
     holders: new Map(),     // mint -> holder summary
@@ -188,6 +189,33 @@
     const rows = state.botState && state.botState.scanner_watchlist;
     return Array.isArray(rows) ? rows.filter((r) => r && r.mint) : [];
   }
+  function skipsList() {
+    const bs = state.botState || {};
+    if (Array.isArray(bs.recent_skips)) return bs.recent_skips.filter((r) => r && r.mint);
+    // Older payloads: fall back to skipped rows inside the watchlist.
+    return watchlist().filter(isSkip);
+  }
+  function pendingApprovals() {
+    const rows = state.botState && state.botState.pending_approvals;
+    return Array.isArray(rows) ? rows.filter((r) => r && (r.mint || r.symbol)) : [];
+  }
+  // Client-side safety net mirroring the backend Clean Radar scam exclusion.
+  const SCAM_RULES = ["duplicate_symbol_clone", "ticker_clone", "dead_no_social_coin", "bump_bot_fake_flow", "wash_dominated", "rug_flag", "honeypot", "serial_rugger_deployer"];
+  function isScamRow(r) {
+    if (!r) return false;
+    if (r.bump_bot_flag === true) return true;
+    const syb = num(r.sybil_equal_balance_pct);
+    if (syb != null && syb >= 50) return true;
+    const rules = Array.isArray(r.failed_rules) ? r.failed_rules.map((x) => String(x).toLowerCase()) : [];
+    if (rules.some((x) => SCAM_RULES.some((k) => x.includes(k)))) return true;
+    const mc = num(r.mcap_usd);
+    if (mc != null && mc > 5000000) return true;
+    const vol = num(r.volume_5m_usd);
+    if (vol != null && vol <= 0) return true;
+    const liq = num(r.liquidity_usd);
+    if (liq != null && liq < 3000 && r.liquidity_reported !== false) return true;
+    return false;
+  }
   function openPositions() {
     const rows = state.botState && state.botState.open_positions;
     return Array.isArray(rows) ? rows : [];
@@ -252,6 +280,7 @@
     const mints = [];
     for (const p of openPositions()) mints.push(p.mint);
     for (const r of watchlist()) mints.push(r.mint);
+    for (const r of skipsList()) mints.push(r.mint);
     if (state.selectedMint) mints.push(state.selectedMint);
     for (const m of state.manualMints) mints.push(m);
     await fetchDexPairs(mints);
@@ -413,6 +442,8 @@
     r.textContent = fmtUsd(realized, true);
     r.className = "num " + (realized > 0 ? "pos" : realized < 0 ? "neg" : "");
     $("mode-badge").textContent = bs.mode === "LIVE" ? "Live" : "Paper";
+    const ap = $("approval-pill");
+    if (ap) ap.hidden = bs.require_user_approval !== true;
     const wr = $("kpi-winrate");
     if (wr) {
       const wins = num(bs.wins) || 0;
@@ -505,12 +536,8 @@
   }
 
   function scannerCandidates() {
-    // Live coins the bot scanned. Skipped coins stay in Recent Skips unless
-    // the bot has no non-skip rows at all; then show the live scanned coins
-    // here so the active list is not blank, sorted by real 5m activity.
-    const rows = watchlist();
-    const active = rows.filter((r) => !isSkip(r));
-    return active.length ? active : rows;
+    // Clean Radar: only clean, non-scam coins. Never fall back to skipped / scam rows.
+    return watchlist().filter((r) => !isScamRow(r));
   }
 
   function isDeadOrStale(r) {
@@ -528,8 +555,7 @@
     rows.sort((a, b) => (activity(b).vol || 0) - (activity(a).vol || 0));
     $("scanner-count").textContent = String(rows.length);
     if (!rows.length) {
-      const skips = watchlist().filter(isSkip).length;
-      tbody.innerHTML = '<tr><td colspan="7" class="empty">No active coins right now.' + (skips ? " " + skips + " recently scanned coins were skipped — see Recent Skips." : "") + "</td></tr>";
+      tbody.innerHTML = '<tr><td colspan="7" class="empty">No clean coins passing scam filters right now.</td></tr>';
       return;
     }
     tbody.innerHTML = rows.map((r) => {
@@ -548,20 +574,38 @@
     }).join("");
   }
 
+  function skipCategory(r) {
+    if (r.skip_category) return r.skip_category;
+    return isScamRow(r) ? "SCAM / BOT" : "FILTERED";
+  }
+
   function renderSkips() {
     const tbody = $("skips-tbody");
     if (!tbody || !state.botState) return;
-    const rows = watchlist().filter(isSkip).sort((a, b) => seenMs(b) - seenMs(a));
-    $("skips-count").textContent = String(rows.length);
+    const all = skipsList().slice().sort((a, b) => seenMs(b) - seenMs(a));
+    const filtered = all.filter((r) => skipCategory(r) === "FILTERED");
+    const scam = all.filter((r) => skipCategory(r) === "SCAM / BOT");
+    $("skips-count").textContent = String(all.length);
+    $("skip-filtered-count").textContent = String(filtered.length);
+    $("skip-scam-count").textContent = String(scam.length);
+    $("skip-all-count").textContent = String(all.length);
+    document.querySelectorAll("[data-skipfilter]").forEach((b) => {
+      const on = b.dataset.skipfilter === state.skipFilter;
+      b.classList.toggle("active", on);
+      b.setAttribute("aria-selected", on ? "true" : "false");
+    });
+    const rows = state.skipFilter === "ALL" ? all : state.skipFilter === "SCAM / BOT" ? scam : filtered;
     if (!rows.length) {
-      tbody.innerHTML = '<tr><td colspan="7" class="empty">No recent skips.</td></tr>';
+      tbody.innerHTML = '<tr><td colspan="8" class="empty">' + (state.skipFilter === "FILTERED" ? "No filtered coins right now." : "No skips in this view.") + "</td></tr>";
       return;
     }
     tbody.innerHTML = rows.map((r) => {
       const a = activity(r);
+      const cat = skipCategory(r);
       const reasons = Array.isArray(r.failed_rules) && r.failed_rules.length ? r.failed_rules.map(ruleLabel).join(" · ") : "Skipped";
       return '<tr class="clickable ' + (r.mint === state.selectedMint ? "selected" : "") + '" data-mint="' + esc(r.mint) + '">' +
         '<td><span class="coin">' + esc(r.symbol || shortMint(r.mint)) + '</span><span class="coin-sub">' + esc(shortMint(r.mint)) + "</span></td>" +
+        '<td><span class="cat-badge ' + (cat === "SCAM / BOT" ? "cat-scam" : "cat-filtered") + '">' + esc(cat === "SCAM / BOT" ? "Scam / Bot" : "Filtered") + "</span></td>" +
         '<td class="reason">' + esc(reasons) + "</td>" +
         '<td class="num">' + fmtUsd(a.mcap) + "</td>" +
         '<td class="num">' + fmtUsd(a.vol) + "</td>" +
@@ -569,6 +613,29 @@
         "<td>" + flowHtml(r) + "</td>" +
         '<td class="num">' + esc(pst(r.last_seen_at)) + "</td>" +
         "</tr>";
+    }).join("");
+  }
+
+  // ---------- pending approvals ----------
+  function renderApprovals() {
+    const strip = $("approval-strip");
+    if (!strip || !state.botState) return;
+    const rows = pendingApprovals();
+    strip.hidden = rows.length === 0;
+    $("approval-count").textContent = String(rows.length);
+    $("approval-list").innerHTML = rows.map((r) => {
+      const action = String(r.action || "").toUpperCase() || "TRADE";
+      const size = num(r.size_usd);
+      const frac = num(r.sell_fraction);
+      const sizeTxt = size != null ? fmtUsd(size) : (frac != null ? Math.round(frac * 100) + "% of position" : "--");
+      return '<div class="approval-item clickable" data-mint="' + esc(r.mint || "") + '">' +
+        '<span class="side-badge ' + (action.includes("SELL") || action.includes("TRIM") ? "side-sell" : "side-buy") + '">' + esc(action) + "</span>" +
+        '<span class="coin">' + esc(r.symbol || shortMint(r.mint)) + "</span>" +
+        '<span class="num">Price ' + fmtPrice(r.price_usd) + "</span>" +
+        '<span class="num">Size ' + sizeTxt + "</span>" +
+        '<span class="approval-reason">' + esc(clean(r.reason || "")) + "</span>" +
+        (r.created_at ? '<span class="muted num">' + esc(pst(r.created_at)) + "</span>" : "") +
+        "</div>";
     }).join("");
   }
 
@@ -695,7 +762,9 @@
     const bs = state.botState || {};
     const pos = (bs.open_positions || []).concat(bs.closed_trades || []).find((p) => p.mint === mint);
     if (pos && pos.symbol) return pos.symbol;
-    const s = watchlist().find((r) => r.mint === mint);
+    const s = watchlist().find((r) => r.mint === mint) || skipsList().find((r) => r.mint === mint) ||
+      (Array.isArray(bs.review_queue) ? bs.review_queue.find((r) => r && r.mint === mint) : null) ||
+      pendingApprovals().find((r) => r.mint === mint);
     if (s && s.symbol) return s.symbol;
     const d = state.dexPairs.get(mint);
     if (d && d.symbol) return d.symbol;
@@ -739,12 +808,36 @@
     renderSide();
   }
 
+  function reasonHtml(scan, posRow, pend) {
+    const lines = [];
+    if (pend) lines.push("<div><strong>Waiting for your approval:</strong> " + esc(String(pend.action || "").toUpperCase()) + (pend.reason ? " — " + esc(clean(pend.reason)) : "") + "</div>");
+    if (posRow && posRow.thesis_summary) lines.push("<div><strong>Trade thesis:</strong> " + esc(clean(posRow.thesis_summary)) + "</div>");
+    else if (scan.thesis_summary) lines.push("<div><strong>Thesis:</strong> " + esc(clean(scan.thesis_summary)) + "</div>");
+    const dec = String(scan.decision || "").toUpperCase();
+    if (dec) {
+      const cat = scan.skip_category ? " · " + scan.skip_category : "";
+      lines.push("<div><strong>Bot decision:</strong> " + esc(dec.replace(/_/g, " ") + cat) + "</div>");
+    }
+    if (Array.isArray(scan.failed_rules) && scan.failed_rules.length) {
+      lines.push("<div><strong>Why skipped:</strong> " + esc(scan.failed_rules.map(ruleLabel).join(" · ")) + "</div>");
+    }
+    if (scan.why_borderline) lines.push("<div><strong>Why borderline:</strong> " + esc(clean(scan.why_borderline)) + "</div>");
+    if (scan.bump_bot_flag) lines.push("<div><strong>Bump bot:</strong> " + esc(clean(scan.bump_bot_reason || "flagged")) + "</div>");
+    const syb = num(scan.sybil_equal_balance_pct);
+    if (syb != null && syb >= 50) lines.push("<div><strong>Equal-balance wallets:</strong> " + syb.toFixed(0) + "% (sybil pattern)</div>");
+    if (scan.avg_trade_usd != null) lines.push("<div><strong>Avg trade:</strong> " + fmtUsd(scan.avg_trade_usd) + "</div>");
+    return lines.length ? '<div class="reason-block">' + lines.join("") + "</div>" : "";
+  }
+
   function renderSide() {
     const side = $("insp-side");
     if (!side) return;
     const mint = state.selectedMint;
     if (!mint) { side.innerHTML = '<div class="empty">Select a coin.</div>'; return; }
-    const scan = watchlist().find((r) => r.mint === mint) || { mint };
+    const scan = watchlist().find((r) => r.mint === mint) || skipsList().find((r) => r.mint === mint) ||
+      (Array.isArray(state.botState.review_queue) ? state.botState.review_queue.find((r) => r && r.mint === mint) : null) || { mint };
+    const posRow = (state.botState.open_positions || []).concat(state.botState.closed_trades || []).find((p) => p && p.mint === mint);
+    const pend = pendingApprovals().find((r) => r.mint === mint);
     const row = Object.assign({ mint }, scan);
     const d = state.dexPairs.get(mint);
     const j = state.jupPrices.get(mint);
@@ -768,6 +861,7 @@
         "<span>5m change</span><strong>" + chgHtml(a.chg) + "</strong>" +
         "<span>1h change</span><strong>" + (d && d.chg1h != null ? chgHtml(d.chg1h) : "--") + "</strong>" +
       "</div>" +
+      reasonHtml(scan, posRow, pend) +
       '<div class="flow-block">' + flowHtml(row) + "</div>" +
       '<div class="side-sec"><h4><span>Distribution</span><a href="https://v2.bubblemaps.io/map?chain=solana&address=' + esc(mint) + '" target="_blank" rel="noopener">Bubblemaps ↗</a></h4>' +
         '<div class="kv num">' +
@@ -794,6 +888,7 @@
     renderReview();
     renderClosed();
     renderExecutions();
+    renderApprovals();
     loadHolders(mint);
     if (!state.dexPairs.has(mint)) fetchDexPairs([mint]).then(() => { renderSide(); renderPicker(); $("insp-symbol").textContent = symbolFor(mint); });
     fetchJupiterPrices();
@@ -808,6 +903,7 @@
     renderReview();
     renderClosed();
     renderExecutions();
+    renderApprovals();
   }
 
   function setTab(name) {
@@ -822,6 +918,10 @@
 
   function bind() {
     document.querySelectorAll(".tab").forEach((b) => b.addEventListener("click", () => setTab(b.dataset.tab)));
+    document.querySelectorAll("[data-skipfilter]").forEach((b) => b.addEventListener("click", () => {
+      state.skipFilter = b.dataset.skipfilter;
+      renderSkips();
+    }));
     document.querySelectorAll(".pill[data-ledger]").forEach((b) => b.addEventListener("click", () => setLedger(b.dataset.ledger)));
     document.addEventListener("click", (e) => {
       const el = e.target.closest("[data-mint]");
