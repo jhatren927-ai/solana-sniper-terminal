@@ -11,326 +11,138 @@
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" type="image/svg+xml" href="./icon.svg" />
   <link rel="apple-touch-icon" href="./apple-touch-icon.png" />
-  <link rel="stylesheet" href="./styles.css?v=20261226d" />
+  <link rel="stylesheet" href="./styles.css?v=20261226e" />
 </head>
 <body>
+  <!-- 1. COMPACT TOP BAR -->
   <header class="topbar">
-    <div class="topbar-left">
-      <div class="brand">
-        <span class="brand-dot" id="sync-dot"></span>
-        <span class="brand-title">SOLANA SNIPER</span>
-        <span class="badge badge-paper" id="mode-badge">PAPER MODE</span>
-      </div>
-      <nav class="tabs" role="tablist">
-        <button class="tab active" data-view="desk" role="tab" aria-selected="true">Trading Desk</button>
-        <button class="tab" data-view="market" role="tab" aria-selected="false">Live Market Feed</button>
-      </nav>
+    <div class="brand">
+      <span class="dot" id="sync-dot" title="Live sync status"></span>
+      <span class="brand-name">Solana Sniper</span>
+      <span class="mode" id="mode-badge">Paper</span>
     </div>
-
-    <div class="topbar-right">
-      <span class="status-pill" id="sync-pill">Connecting to live bot...</span>
-      <span class="status-pill status-sub" id="price-pill">Prices: --</span>
-      <button class="icon-btn" id="btn-refresh" title="Refresh now">Refresh</button>
-    </div>
+    <dl class="stats">
+      <div class="stat"><dt>Equity</dt><dd class="num" id="kpi-equity">--</dd></div>
+      <div class="stat"><dt>Cash</dt><dd class="num" id="kpi-cash">--</dd></div>
+      <div class="stat"><dt>Unrealized</dt><dd class="num" id="kpi-unrealized">--</dd></div>
+      <div class="stat"><dt>Realized</dt><dd class="num" id="kpi-realized">--</dd></div>
+    </dl>
+    <div class="sync num" id="sync-text">Connecting…</div>
   </header>
 
-  <main class="container">
-    <!-- ALWAYS-VISIBLE LIVE EQUITY & PERFORMANCE STRIP -->
-    <section class="kpi-strip" aria-label="Account Summary">
-      <div class="kpi-card">
-        <span class="kpi-label">Total Equity</span>
-        <strong class="kpi-val num" id="kpi-equity">--</strong>
-        <span class="kpi-sub num" id="kpi-total-pnl">vs $200.00 start</span>
-      </div>
-      <div class="kpi-card">
-        <span class="kpi-label">Available Cash</span>
-        <strong class="kpi-val num" id="kpi-cash">--</strong>
-        <span class="kpi-sub num" id="kpi-deployed">Deployed --</span>
-      </div>
-      <div class="kpi-card">
-        <span class="kpi-label">Open P&amp;L (Live)</span>
-        <strong class="kpi-val num" id="kpi-unrealized">--</strong>
-        <span class="kpi-sub num" id="kpi-open-count">0 active positions</span>
-      </div>
-      <div class="kpi-card">
-        <span class="kpi-label">Realized P&amp;L</span>
-        <strong class="kpi-val num" id="kpi-realized">--</strong>
-        <span class="kpi-sub num" id="kpi-record">0W / 0L · 0.0% win rate</span>
-      </div>
-    </section>
-
-
-    <!-- LIVE COIN INSPECTOR: DexScreener + Bubblemaps + Pump.fun -->
-    <section class="panel inspector-panel" id="coin-inspector" aria-label="Live Coin Inspector">
-      <div class="panel-header inspector-header">
-        <div>
-          <h2>Live Coin Inspector <span class="insp-symbol" id="insp-symbol">--</span></h2>
-          <p class="panel-sub">DexScreener chart, Bubblemaps holder check, and Pump.fun dashboard for one coin · Click any position, trade, or scanned coin to load it here</p>
-        </div>
-        <div class="insp-controls">
-          <form class="mint-form" id="mint-form" autocomplete="off">
-            <input class="mint-input" id="mint-input" type="text" spellcheck="false" placeholder="Inspect Mint: paste a Solana mint address" aria-label="Inspect Mint" />
-            <button class="chart-btn" type="submit">Inspect</button>
-          </form>
-          <div class="seg-toggle" role="group" aria-label="Inspector Layout">
-            <button class="seg-btn active" data-insp-layout="all">All 3</button>
-            <button class="seg-btn" data-insp-layout="dex">DexScreener</button>
-            <button class="seg-btn" data-insp-layout="bubble">Bubblemaps</button>
-            <button class="seg-btn" data-insp-layout="pump">Pump.fun</button>
-          </div>
-        </div>
-      </div>
-      <div class="insp-pills" id="insp-pills"><span class="insp-pill-empty">Loading coins...</span></div>
-      <div class="insp-mint-line num" id="insp-mint-line"></div>
-      <div class="insp-grid layout-all" id="insp-grid">
-        <!-- DexScreener -->
-        <div class="widget widget-dex" data-widget="dex">
-          <div class="widget-head">
-            <span class="widget-title"><span class="widget-dot dot-dex"></span>DexScreener Live Chart</span>
-            <a class="ext-link" id="insp-dex-open" href="#" target="_blank" rel="noopener">Open in DexScreener</a>
-          </div>
-          <div class="widget-body widget-frame">
-            <iframe id="insp-dex-iframe" class="dex-iframe" title="DexScreener live chart" loading="lazy" allow="clipboard-write"></iframe>
-            <div class="widget-empty" id="insp-dex-empty">Select a coin to load the live chart.</div>
-          </div>
-        </div>
-        <!-- Bubblemaps -->
-        <div class="widget widget-bubble" data-widget="bubble">
-          <div class="widget-head">
-            <span class="widget-title"><span class="widget-dot dot-bubble"></span>Bubblemaps Holder Check</span>
-            <a class="ext-link" id="insp-bubble-open" href="#" target="_blank" rel="noopener">Open Bubblemaps Map</a>
-          </div>
-          <div class="bm-pills" id="insp-bm-pills"></div>
-          <div class="widget-body" id="insp-bm-card"></div>
-        </div>
-        <!-- Pump.fun -->
-        <div class="widget widget-pump" data-widget="pump">
-          <div class="widget-head">
-            <span class="widget-title"><span class="widget-dot dot-pump"></span>Pump.fun Coin Dashboard</span>
-            <a class="ext-link" id="insp-pump-open" href="#" target="_blank" rel="noopener">Open on Pump.fun</a>
-          </div>
-          <div class="widget-body" id="insp-pump-card"></div>
-        </div>
-      </div>
-    </section>
-
-    <!-- LIVE SCANNER / RADAR -->
-    <section class="panel scanner-panel" id="scanner-panel">
-      <div class="panel-header">
-        <div>
-          <h2>Live Scanner / Radar</h2>
-          <p class="panel-sub" id="scanner-sub">Coins the bot scanned recently · 5-minute volume split into buys vs. sells · Click any row to inspect it</p>
-        </div>
-        <div class="scanner-tools">
-          <label class="toggle-dead"><input type="checkbox" id="show-dead-toggle" /> Show $0 5m volume coins</label>
-          <span class="count-pill num" id="scanner-count">0</span>
-        </div>
+  <main class="page">
+    <!-- 2. OPEN POSITIONS + EXIT PLAN -->
+    <section class="panel" id="positions" aria-label="Open positions and exit plan">
+      <div class="panel-head">
+        <h2>Open Positions <span class="count num" id="open-count">0</span></h2>
+        <span class="hint">Click a row to inspect</span>
       </div>
       <div class="table-wrap">
-        <table class="data-table" id="scanner-table">
+        <table class="tbl" id="open-table">
           <thead>
             <tr>
-              <th>Token</th>
-              <th>Bot Decision</th>
-              <th class="num">Market Cap</th>
-              <th class="num">Liquidity</th>
-              <th class="num">5m Volume</th>
-              <th>5m Buys vs. Sells</th>
-              <th>Holder Check</th>
-              <th>Action</th>
+              <th>Coin</th>
+              <th class="num">Entry</th>
+              <th class="num">Live Price</th>
+              <th class="num">Size</th>
+              <th class="num">P&amp;L</th>
+              <th>Exit Mode</th>
+              <th class="num">Invalidation</th>
+              <th class="num">Trim 1</th>
+              <th class="num">Trim 2</th>
             </tr>
           </thead>
-          <tbody id="scanner-tbody">
-            <tr><td colspan="8" class="empty-cell">Loading scanner...</td></tr>
+          <tbody id="open-tbody">
+            <tr><td colspan="9" class="empty">Loading positions…</td></tr>
           </tbody>
         </table>
       </div>
     </section>
 
-    <!-- VIEW 1: TRADING DESK (DEFAULT) -->
-    <section id="view-desk" class="view active">
-      <div class="desk-grid">
-        <!-- LEFT: OPEN POSITIONS -->
-        <div class="panel positions-panel">
-          <div class="panel-header">
-            <div>
-              <h2>Active Open Positions</h2>
-              <p class="panel-sub">Click any position to load its live candlestick chart · Prices update every 5s + trade-by-trade</p>
-            </div>
-            <span class="count-pill num" id="open-badge">0</span>
-          </div>
-          <div class="table-wrap">
-            <table class="data-table" id="open-table">
-              <thead>
-                <tr>
-                  <th>Token / Risk Tier</th>
-                  <th class="num">Entry</th>
-                  <th class="num">Live Price</th>
-                  <th class="num">Size</th>
-                  <th class="num">Open P&amp;L</th>
-                  <th class="num">Peak Gain</th>
-                  <th class="num">Hold</th>
-                  <th>Links</th>
-                </tr>
-              </thead>
-              <tbody id="open-tbody">
-                <tr><td colspan="8" class="empty-cell">Loading live positions...</td></tr>
-              </tbody>
-            </table>
-          </div>
+    <!-- 3. LIVE COIN INSPECTOR -->
+    <section class="panel" id="coin-inspector" aria-label="Live coin inspector">
+      <div class="panel-head insp-head">
+        <h2>Inspector <span class="insp-sym" id="insp-symbol"></span></h2>
+        <div class="picker" id="insp-pills" role="group" aria-label="Quick coin picker"></div>
+        <form class="mint-form" id="mint-form" autocomplete="off">
+          <input class="mint-input" id="mint-input" type="text" spellcheck="false" placeholder="Paste mint or DexScreener link" aria-label="Paste mint or DexScreener link" />
+          <button class="btn" type="submit">Inspect</button>
+        </form>
+      </div>
+      <div class="insp-grid">
+        <div class="chart-box">
+          <iframe id="insp-dex-iframe" class="dex-iframe" title="DexScreener live chart" loading="lazy" allow="clipboard-write"></iframe>
+          <div class="empty chart-empty" id="insp-dex-empty">Select a coin to load its chart.</div>
+          <a class="chart-link" id="insp-dex-open" href="#" target="_blank" rel="noopener">Open on DexScreener ↗</a>
         </div>
+        <aside class="side" id="insp-side" aria-label="Distribution and Pump.fun">
+          <div class="empty">Select a coin.</div>
+        </aside>
+      </div>
+    </section>
 
-        <!-- RIGHT: LIVE INTERACTIVE CHART PANEL -->
-        <div class="panel chart-panel">
-          <div class="panel-header chart-header">
-            <div class="chart-title-wrap">
-              <div class="chart-token-line">
-                <h2 id="chart-symbol">Select a Token</h2>
-                <span class="tier-badge" id="chart-tier" hidden>--</span>
-                <span class="status-tag" id="chart-status" hidden>--</span>
-              </div>
-              <div class="chart-metrics-line num">
-                <span>Live: <strong id="chart-price">--</strong></span>
-                <span>Entry: <strong id="chart-entry">--</strong></span>
-                <span>P&amp;L: <strong id="chart-pnl">--</strong></span>
-                <span>Peak Gain: <strong id="chart-peak">--</strong></span>
-              </div>
-            </div>
-            <div class="chart-controls">
-              <div class="seg-toggle" role="group" aria-label="Chart Type">
-                <button class="seg-btn active" data-chart-mode="dex">Live Chart</button>
-                <button class="seg-btn" data-chart-mode="ticks">Tick Line</button>
-                <button class="seg-btn" data-chart-mode="bubblemaps">Bubblemaps</button>
-              </div>
-              <div class="chart-links">
-                <a class="ext-link" id="chart-link-dex" href="#" target="_blank" rel="noopener">DexScreener</a>
-                <a class="ext-link" id="chart-link-bubble" href="#" target="_blank" rel="noopener">Bubblemaps</a>
-                <a class="ext-link" id="chart-link-pump" href="#" target="_blank" rel="noopener">Pump.fun</a>
-                <a class="ext-link" id="chart-link-sol" href="#" target="_blank" rel="noopener">Solscan</a>
-              </div>
-            </div>
-          </div>
-
-          <div class="thesis-bar" id="chart-thesis-bar" hidden></div>
-
-          <div class="chart-stage" id="chart-stage">
-            <iframe
-              id="dex-iframe"
-              class="dex-iframe"
-              title="Live Token Candlestick Chart"
-              loading="eager"
-              allow="clipboard-write"
-            ></iframe>
-            <iframe
-              id="bubble-iframe"
-              class="dex-iframe"
-              title="Bubblemaps Holder Cluster Map"
-              loading="lazy"
-              allow="clipboard-write"
-              hidden
-            ></iframe>
-            <div id="tick-chart-wrap" class="tick-chart-wrap" hidden>
-              <canvas id="tick-canvas" class="tick-canvas"></canvas>
-              <div class="tick-meta num" id="tick-meta">Listening for live price ticks...</div>
-            </div>
-          </div>
+    <!-- 4. TABBED BOTTOM PANEL -->
+    <section class="panel" id="bottom-panel" aria-label="Scanner, closed trades, and skips">
+      <div class="panel-head tabs-head">
+        <div class="tabs" role="tablist">
+          <button class="tab active" role="tab" data-tab="scanner" aria-selected="true">Active Scanner <span class="count num" id="scanner-count">0</span></button>
+          <button class="tab" role="tab" data-tab="closed" aria-selected="false">Closed Trades <span class="count num" id="closed-count">0</span></button>
+          <button class="tab" role="tab" data-tab="skips" aria-selected="false">Recent Skips <span class="count num" id="skips-count">0</span></button>
         </div>
       </div>
 
-      <!-- CLOSED TRADES TABLE -->
-      <div class="panel closed-panel">
-        <div class="panel-header">
-          <div>
-            <h2>Closed Trades &amp; Results</h2>
-            <p class="panel-sub">Newest first · All timestamps in Pacific Time (PT)</p>
-          </div>
-          <span class="count-pill num" id="closed-badge">0</span>
-        </div>
+      <div class="tab-body" id="tab-scanner" role="tabpanel">
         <div class="table-wrap">
-          <table class="data-table" id="closed-table">
+          <table class="tbl">
             <thead>
               <tr>
-                <th>Token / Risk Tier</th>
-                <th class="num">Entry Cost</th>
-                <th class="num">Entry → Exit</th>
-                <th class="num">Realized P&amp;L</th>
-                <th class="num">Peak Gain</th>
-                <th>Exit Reason</th>
-                <th class="num">Closed (PT)</th>
-                <th>Links</th>
+                <th>Coin</th>
+                <th class="num">Market Cap</th>
+                <th class="num">Liquidity</th>
+                <th class="num">5m Vol</th>
+                <th class="num">5m Δ%</th>
+                <th>5m Flow</th>
+                <th>Bot</th>
               </tr>
             </thead>
-            <tbody id="closed-tbody">
-              <tr><td colspan="8" class="empty-cell">Loading closed trades...</td></tr>
-            </tbody>
+            <tbody id="scanner-tbody"><tr><td colspan="7" class="empty">Loading scanner…</td></tr></tbody>
           </table>
         </div>
       </div>
 
-      <!-- RISK TIER BREAKDOWN & SCANNER STATUS -->
-      <div class="summary-grid">
-        <div class="panel">
-          <div class="panel-header">
-            <div>
-              <h3>Performance by Risk Tier</h3>
-              <p class="panel-sub">High Conviction · Standard · Small Speculative</p>
-            </div>
-          </div>
-          <div class="table-wrap">
-            <table class="data-table compact-table">
-              <thead>
-                <tr>
-                  <th>Risk Tier</th>
-                  <th class="num">Open</th>
-                  <th class="num">Closed</th>
-                  <th class="num">W / L</th>
-                  <th class="num">Net P&amp;L</th>
-                </tr>
-              </thead>
-              <tbody id="tier-tbody"></tbody>
-            </table>
-          </div>
-        </div>
-
-        <div class="panel">
-          <div class="panel-header">
-            <div>
-              <h3>Bot Engine &amp; Scanner Health</h3>
-              <p class="panel-sub">Automatic 15-second live state sync (no manual refresh needed)</p>
-            </div>
-          </div>
-          <div class="health-grid" id="health-grid"></div>
-        </div>
-      </div>
-    </section>
-
-    <!-- VIEW 2: LIVE MARKET FEED -->
-    <section id="view-market" class="view">
-      <div class="panel">
-        <div class="panel-header">
-          <div>
-            <h2>Live Solana Market Feed</h2>
-            <p class="panel-sub">Real-time Pump.fun Launch &amp; DEX Listed tokens · $0 5-minute volume coins are hidden · Click any row to inspect it</p>
-          </div>
-          <span class="count-pill num" id="market-count">0</span>
-        </div>
+      <div class="tab-body" id="tab-closed" role="tabpanel" hidden>
         <div class="table-wrap">
-          <table class="data-table">
+          <table class="tbl">
             <thead>
               <tr>
-                <th>Token</th>
-                <th>Market Stage</th>
-                <th class="num">Price</th>
-                <th class="num">Market Cap</th>
-                <th class="num">Liquidity</th>
-                <th class="num">5m Volume</th>
-                <th>5m Buys vs. Sells</th>
-                <th>Action</th>
+                <th>Coin</th>
+                <th class="num">Size</th>
+                <th class="num">Entry → Exit</th>
+                <th class="num">P&amp;L</th>
+                <th>Exit Reason</th>
+                <th class="num">Closed (PST)</th>
               </tr>
             </thead>
-            <tbody id="market-tbody">
-              <tr><td colspan="8" class="empty-cell">Connecting to live Solana feed...</td></tr>
-            </tbody>
+            <tbody id="closed-tbody"><tr><td colspan="6" class="empty">Loading closed trades…</td></tr></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="tab-body" id="tab-skips" role="tabpanel" hidden>
+        <div class="table-wrap">
+          <table class="tbl">
+            <thead>
+              <tr>
+                <th>Coin</th>
+                <th>Skip Reason</th>
+                <th class="num">Market Cap</th>
+                <th class="num">5m Vol</th>
+                <th class="num">5m Δ%</th>
+                <th>5m Flow</th>
+                <th class="num">Seen (PST)</th>
+              </tr>
+            </thead>
+            <tbody id="skips-tbody"><tr><td colspan="7" class="empty">Loading skips…</td></tr></tbody>
           </table>
         </div>
       </div>
@@ -338,6 +150,6 @@
   </main>
 
   <div id="toast" class="toast" hidden></div>
-  <script src="./app.js?v=20261226d"></script>
+  <script src="./app.js?v=20261226e"></script>
 </body>
 </html>
