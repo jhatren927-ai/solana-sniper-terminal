@@ -3,192 +3,187 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-  <title>Solana Sniper — Live Trading Desk</title>
-  <meta name="theme-color" content="#0b0e14" />
+  <title>SolanaBot Journal</title>
+  <meta name="theme-color" content="#0b1220" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-  <meta name="apple-mobile-web-app-title" content="Solana Sniper" />
+  <meta name="apple-mobile-web-app-title" content="SolanaBot Journal" />
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" type="image/svg+xml" href="./icon.svg" />
   <link rel="apple-touch-icon" href="./apple-touch-icon.png" />
-  <link rel="stylesheet" href="./styles.css?v=20261226k" />
+  <link rel="stylesheet" href="./styles.css?v=20261226l" />
 </head>
 <body>
-  <!-- TOP: brand + compact performance & analytics strip -->
   <header class="topbar">
     <div class="brand">
-      <span class="brand-name">Solana Sniper</span>
-      <span class="mode" id="mode-badge">Paper</span>
-      <span class="mode approval-pill" id="approval-pill" hidden>Approval Mode: ON</span>
-      <span class="mode source-pill" id="source-pill">Pump.fun + DexScreener + Helius</span>
+      <span class="brand-mark" aria-hidden="true"></span>
+      <span class="brand-name">SolanaBot Journal</span>
+      <span class="mode-badge" id="mode-badge">PAPER</span>
     </div>
-    <dl class="stats" aria-label="Performance and analytics">
-      <div class="stat"><dt>Equity</dt><dd class="num" id="kpi-equity">--</dd></div>
-      <div class="stat"><dt>Paper Cash</dt><dd class="num" id="kpi-cash">--</dd></div>
-      <div class="stat"><dt>Total P&amp;L</dt><dd class="num" id="kpi-total">--</dd><dd class="sub num" id="kpi-total-split"></dd></div>
-      <div class="stat"><dt>Win Rate</dt><dd class="num" id="kpi-winrate">--</dd></div>
-      <div class="stat"><dt>Profit Factor</dt><dd class="num" id="kpi-pf">--</dd></div>
-      <div class="stat"><dt>Avg Win / Loss</dt><dd class="num" id="kpi-avg">--</dd></div>
-      <div class="stat"><dt>Max Drawdown</dt><dd class="num" id="kpi-dd">--</dd></div>
-    </dl>
-    <div class="status-pill" id="status-pill" title="Bot sync status">
-      <span class="dot" id="sync-dot"></span>
-      <span id="status-label">Syncing</span>
-      <span class="sync num" id="sync-text">Connecting…</span>
+    <div class="top-actions">
+      <div class="sync" id="status-pill" title="Bot sync status">
+        <span class="dot" id="sync-dot"></span>
+        <span class="sync-clock num" id="clock-pt">--</span>
+        <span class="sync-bot" id="sync-text">Connecting…</span>
+      </div>
+      <button class="icon-btn" id="refresh-btn" type="button" title="Refresh now" aria-label="Refresh now">
+        <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M17.65 6.35A7.95 7.95 0 0 0 12 4a8 8 0 1 0 7.75 10h-2.1A6 6 0 1 1 12 6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"/></svg>
+      </button>
+      <span class="acct-pill" id="acct-pill">Paper $400</span>
     </div>
   </header>
 
   <main class="page">
-    <!-- Pending trade approvals (only shown while something waits for Justin's yes) -->
-    <section class="panel approval-strip" id="approval-strip" aria-label="Waiting for your approval" hidden>
+    <section class="panel approval-strip" id="approval-strip" hidden aria-label="Waiting for your approval">
       <div class="panel-head">
         <h2>Waiting for Your Approval <span class="count num" id="approval-count">0</span></h2>
-        <span class="hint">Reply yes or skip in chat</span>
+        <span class="hint">Nothing executes until you approve it</span>
       </div>
       <div class="approval-list" id="approval-list"></div>
     </section>
 
+    <section class="perf-row" aria-label="Performance and account">
+      <article class="card perf-card">
+        <div class="card-head">
+          <h2>Performance</h2>
+          <div class="pills" role="tablist" aria-label="Performance timeframe">
+            <button type="button" class="pill" data-perf="today" role="tab">Today</button>
+            <button type="button" class="pill" data-perf="week" role="tab">This Week</button>
+            <button type="button" class="pill active" data-perf="all" role="tab" aria-selected="true">All Time</button>
+          </div>
+        </div>
+        <div class="perf-metrics">
+          <div class="metric">
+            <span class="metric-k">Net Profit</span>
+            <strong class="metric-v num" id="perf-net">$0.00</strong>
+          </div>
+          <div class="metric">
+            <span class="metric-k">Return</span>
+            <strong class="metric-v num" id="perf-ret">0.00%</strong>
+          </div>
+          <div class="metric">
+            <span class="metric-k">Reward:Risk</span>
+            <strong class="metric-v num" id="perf-rr">--</strong>
+          </div>
+          <div class="metric">
+            <span class="metric-k">Strike Rate</span>
+            <strong class="metric-v num" id="perf-sr">--</strong>
+          </div>
+          <div class="metric">
+            <span class="metric-k">Wins / BE / Losses</span>
+            <strong class="metric-v num" id="perf-wbl">0W · 0BE · 0L</strong>
+          </div>
+        </div>
+      </article>
+
+      <article class="card acct-card">
+        <div class="card-head">
+          <h2>Account Balance &amp; Risk</h2>
+        </div>
+        <div class="acct-metrics">
+          <div class="metric">
+            <span class="metric-k">Current Equity</span>
+            <strong class="metric-v num" id="acct-equity">$400.00</strong>
+          </div>
+          <div class="metric">
+            <span class="metric-k">Paper Cash</span>
+            <strong class="metric-v num" id="acct-cash">$400.00</strong>
+          </div>
+          <div class="metric">
+            <span class="metric-k">Starting Bankroll</span>
+            <strong class="metric-v num" id="acct-start">$400.00</strong>
+          </div>
+          <div class="metric metric-wide">
+            <span class="metric-k">Desired Risk / Sizing</span>
+            <strong class="metric-v risk-line" id="acct-risk">$200 starter · -20% hard stop · 4 max open</strong>
+          </div>
+        </div>
+      </article>
+    </section>
+
+    <section class="card equity-card" aria-label="Account balance graph">
+      <div class="card-head">
+        <div>
+          <h2>Account Balance</h2>
+          <p class="equity-caption" id="equity-caption">Paper account reset to $400.00 · waiting for first trade</p>
+        </div>
+        <div class="pills" role="tablist" aria-label="Equity graph timeframe">
+          <button type="button" class="pill" data-eq="1d" role="tab">1D</button>
+          <button type="button" class="pill" data-eq="1w" role="tab">1W</button>
+          <button type="button" class="pill active" data-eq="all" role="tab" aria-selected="true">ALL</button>
+        </div>
+      </div>
+      <div class="equity-chart" id="equity-chart"></div>
+    </section>
+
     <div class="workspace">
-      <!-- LEFT: open positions + live chart inspector -->
       <div class="col col-left">
-        <section class="panel" id="positions" aria-label="Open positions">
-          <div class="panel-head">
-            <h2>Open Positions <span class="count num" id="open-count">0</span></h2>
-            <span class="hint">Playbook: +15% add · +35% Trim 1 · +80% Trim 2 · 15% runner trail</span>
-          </div>
-          <div class="pos-list" id="pos-list"><div class="empty empty-line">Loading positions…</div></div>
-        </section>
-
-        <section class="panel" id="coin-inspector" aria-label="Live coin inspector and chart">
-          <div class="panel-head insp-head">
-            <h2>Chart Inspector <span class="insp-sym" id="insp-symbol"></span><span class="venue" id="insp-venue"></span></h2>
-            <div class="insp-links" id="insp-links"></div>
-            <form class="mint-form" id="mint-form" autocomplete="off">
-              <input class="mint-input" id="mint-input" type="text" spellcheck="false" placeholder="Paste mint or DexScreener link" aria-label="Paste mint or DexScreener link" />
-              <button class="btn" type="submit">Inspect</button>
-            </form>
-          </div>
-          <div class="insp-metrics num" id="insp-metrics"><span class="muted">Select a coin from your positions or the radar.</span></div>
-          <div class="insp-safety" id="insp-safety" hidden aria-label="Safety badges, token age, and Pump.fun graduation"></div>
-          <div class="insp-notes" id="insp-notes"></div>
-          <div class="chart-box">
-            <iframe id="insp-dex-iframe" class="dex-iframe" title="DexScreener live chart" loading="lazy" allow="clipboard-write" hidden></iframe>
-            <div class="empty chart-empty" id="insp-dex-empty">Select a coin to load its chart.</div>
-          </div>
-        </section>
-      </div>
-
-      <!-- RIGHT: clean radar + tabbed history -->
-      <div class="col col-right">
-        <section class="panel" id="radar" aria-label="Clean radar">
-          <div class="panel-head">
-            <h2>Clean Radar <span class="count num" id="scanner-count">0</span></h2>
-            <span class="hint">Click a header to sort · click a row to chart it</span>
-          </div>
-          <div class="radar-sort-mobile" aria-label="Sort radar">
-            <span>Sort</span>
-            <button type="button" data-sort="vol">5m Vol</button>
-            <button type="button" data-sort="ratio">B/S</button>
-            <button type="button" data-sort="chg5m">5m</button>
-            <button type="button" data-sort="chg1h">1h</button>
-            <button type="button" data-sort="mcap">MCap</button>
-            <button type="button" data-sort="liq">Liq</button>
-          </div>
-          <div class="table-wrap">
-            <table class="tbl radar-tbl" id="radar-table">
-              <thead>
-                <tr>
-                  <th data-sort="symbol" class="sortable">Coin</th>
-                  <th class="num"><button type="button" class="sortable" data-sort="mcap">MCap</button> <span class="th-sep">/</span> <button type="button" class="sortable" data-sort="liq">Liq</button></th>
-                  <th class="num tf-head"><button type="button" class="sortable" data-sort="chg5m">5m</button><span class="th-sep">/</span><button type="button" class="sortable" data-sort="chg1h">1h</button><span class="th-sep">/</span><span>6h</span><span class="th-sep">/</span><span>24h</span></th>
-                  <th class="num"><button type="button" class="sortable" data-sort="vol">5m Vol</button> <span class="th-sep">/</span> <span>Vol/Liq</span></th>
-                  <th><button type="button" class="sortable" data-sort="ratio">Live Flow</button> <span class="th-sep">/</span> <span>B/S</span></th>
-                  <th>Status / Structure</th>
-                </tr>
-              </thead>
-              <tbody id="scanner-tbody"><tr><td colspan="6" class="empty">Loading clean radar…</td></tr></tbody>
-            </table>
-          </div>
-        </section>
-
-        <section class="panel" id="history" aria-label="Closed trades, transaction history, and skipped setups">
-          <div class="panel-head tabs-head">
+        <section class="card" id="trades-widget" aria-label="Open and closed trades">
+          <div class="card-head tabs-head">
             <div class="tabs" role="tablist">
-              <button class="tab active" role="tab" data-hist="closed" aria-selected="true">Closed Trades <span class="count num" id="closed-count">0</span></button>
-              <button class="tab" role="tab" data-hist="tx" aria-selected="false">TX History <span class="count num" id="tx-count">0</span></button>
-              <button class="tab" role="tab" data-hist="skips" aria-selected="false">Skipped Setups <span class="count num" id="skips-count">0</span></button>
-              <button class="tab" role="tab" data-hist="smart" aria-selected="false">Smart Money <span class="count num" id="smart-count">0</span></button>
+              <button type="button" class="tab active" role="tab" data-trades="open" aria-selected="true">Open Trades <span class="count num" id="open-count">0</span></button>
+              <button type="button" class="tab" role="tab" data-trades="closed" aria-selected="false">Closed Trades <span class="count num" id="closed-count">0</span></button>
+              <button type="button" class="tab" role="tab" data-trades="tx" aria-selected="false">TX History <span class="count num" id="tx-count">0</span></button>
             </div>
           </div>
+          <div class="tab-body" id="trades-open" role="tabpanel"></div>
+          <div class="tab-body" id="trades-closed" role="tabpanel" hidden></div>
+          <div class="tab-body" id="trades-tx" role="tabpanel" hidden></div>
+          <div class="trade-detail" id="trade-detail" hidden></div>
+        </section>
 
-          <div class="tab-body" id="hist-closed" role="tabpanel">
-            <div class="table-wrap">
-              <table class="tbl hist-tbl">
-                <thead>
-                  <tr>
-                    <th>Coin</th>
-                    <th class="num">Entry → Exit</th>
-                    <th class="num">Size</th>
-                    <th class="num">P&amp;L</th>
-                    <th class="num">Hold</th>
-                    <th>Exit Reason</th>
-                    <th class="num">Exit (PT)</th>
-                  </tr>
-                </thead>
-                <tbody id="closed-tbody"><tr><td colspan="7" class="empty">Loading closed trades…</td></tr></tbody>
-              </table>
+        <section class="card" id="radar-widget" aria-label="Clean radar, live Pump.fun, and smart money">
+          <div class="card-head tabs-head">
+            <div class="tabs" role="tablist">
+              <button type="button" class="tab active" role="tab" data-radar="clean" aria-selected="true">Clean Radar <span class="count num" id="clean-count">0</span></button>
+              <button type="button" class="tab" role="tab" data-radar="pump" aria-selected="false">Live Pump.fun <span class="count num" id="pump-count">0</span></button>
+              <button type="button" class="tab" role="tab" data-radar="smart" aria-selected="false">Smart Money <span class="count num" id="smart-count">0</span></button>
             </div>
           </div>
-
-          <div class="tab-body" id="hist-tx" role="tabpanel" hidden>
-            <div class="table-wrap">
-              <table class="tbl hist-tbl">
-                <thead>
-                  <tr>
-                    <th class="num">Time (PT)</th>
-                    <th>Side</th>
-                    <th>Coin</th>
-                    <th class="num">Price</th>
-                    <th class="num">Amount</th>
-                    <th class="num">Fee</th>
-                    <th>Reason</th>
-                    <th class="num">Realized P&amp;L</th>
-                  </tr>
-                </thead>
-                <tbody id="tx-tbody"><tr><td colspan="8" class="empty">Loading executions…</td></tr></tbody>
-              </table>
-            </div>
-          </div>
-
-          <div class="tab-body" id="hist-skips" role="tabpanel" hidden>
-            <div class="table-wrap">
-              <table class="tbl hist-tbl">
-                <thead>
-                  <tr>
-                    <th>Coin</th>
-                    <th>Skip Reason</th>
-                    <th class="num">MCap</th>
-                    <th class="num">5m Vol</th>
-                    <th class="num">5m</th>
-                    <th>Live Flow</th>
-                    <th class="num">Seen (PT)</th>
-                  </tr>
-                </thead>
-                <tbody id="skips-tbody"><tr><td colspan="7" class="empty">Loading skips…</td></tr></tbody>
-              </table>
-            </div>
-          </div>
-
-          <div class="tab-body" id="hist-smart" role="tabpanel" hidden>
-            <div class="smart-panel" id="smart-panel"><div class="empty empty-line">Loading smart-money feed…</div></div>
-          </div>
+          <div class="tab-body" id="radar-clean" role="tabpanel"></div>
+          <div class="tab-body" id="radar-pump" role="tabpanel" hidden></div>
+          <div class="tab-body" id="radar-smart" role="tabpanel" hidden></div>
         </section>
       </div>
+
+      <aside class="col col-right" id="token-intel" aria-label="Selected token intelligence">
+        <section class="card intel-card">
+          <div class="intel-head" id="intel-head"></div>
+          <div class="intel-badges" id="intel-badges"></div>
+          <div class="intel-links" id="intel-links"></div>
+
+          <div class="bubble-block">
+            <div class="subhead">
+              <h3>Holder Bubble Map</h3>
+              <span class="hint" id="bubble-source"></span>
+            </div>
+            <div class="bubble-stage" id="bubble-stage"></div>
+            <div class="bubble-legend" aria-hidden="true">
+              <span><i class="swatch sw-dev"></i>Dev / Largest Wallet</span>
+              <span><i class="swatch sw-top"></i>Top-10 Holders</span>
+              <span><i class="swatch sw-bundle"></i>Linked / Bundler Cluster</span>
+              <span><i class="swatch sw-dist"></i>Distributed Supply</span>
+            </div>
+            <a class="btn-bubble" id="bubble-link" href="https://v2.bubblemaps.io/" target="_blank" rel="noopener">Open Full Bubblemaps ↗</a>
+            <p class="bubble-note">Bubblemaps blocks third-party embeds, so this map is drawn from the bot's on-chain holder data. Open Bubblemaps for the full interactive view.</p>
+          </div>
+
+          <div class="flow-block" id="flow-block"></div>
+
+          <div class="chart-toggle-wrap">
+            <button type="button" class="btn-chart" id="chart-toggle" aria-expanded="false">Show Live Chart</button>
+            <div class="chart-box" id="chart-box" hidden>
+              <iframe id="dex-iframe" class="dex-iframe" title="DexScreener live chart" loading="lazy" allow="clipboard-write"></iframe>
+            </div>
+          </div>
+        </section>
+      </aside>
     </div>
   </main>
 
+  <div id="bubble-tip" class="bubble-tip" hidden></div>
   <div id="toast" class="toast" hidden></div>
-  <script src="./app.js?v=20261226k"></script>
+  <script src="./app.js?v=20261226l"></script>
 </body>
 </html>
