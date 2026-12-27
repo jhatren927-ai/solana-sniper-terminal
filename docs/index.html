@@ -10,7 +10,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./styles.css?v=20261226n" />
+  <link rel="stylesheet" href="./styles.css?v=20261226o" />
 </head>
 <body>
   <header class="topbar">
@@ -23,8 +23,8 @@
     </div>
     <div class="topbar-right">
       <span class="pill pill-live" id="mode-pill"><span class="dot"></span><span id="mode-pill-text">PAPER · LIVE</span></span>
-      <span class="pill pill-tick" id="tick-pill" title="Browser polls DexScreener every 8 seconds for open positions and radar coins">
-        <span class="tick-dot"></span><span id="tick-countdown">Live tick in 8s</span>
+      <span class="pill pill-tick" id="tick-pill" title="Browser polls DexScreener every 5 seconds for open positions and radar coins">
+        <span class="tick-dot"></span><span id="tick-countdown">Live tick in 5s</span>
       </span>
       <span class="pill pill-clock" id="pt-clock">--:--:-- PT</span>
       <button class="btn-refresh" id="refresh-btn" type="button">↻ Refresh</button>
@@ -221,17 +221,26 @@
             <div class="checks-grid" id="insp-checks-grid"></div>
           </div>
 
-          <!-- Native 1-Minute Candle + VWAP Chart (Interactive SVG) -->
+          <!-- Live Position P&L + Staged Exit Ladder (shown for open / closed trades) -->
+          <div class="insp-section hidden" id="insp-position-panel"></div>
+
+          <!-- Native Multi-Timeframe Candle + VWAP Chart (Interactive SVG) -->
           <div class="insp-section">
             <div class="sec-head">
-              <span class="sub-kicker">Real-Time 1m Candles + VWAP (Native SVG)</span>
+              <span class="sub-kicker" id="candle-title">Live 1m Candles + VWAP</span>
+              <div class="tf-pills" id="chart-tf-pills" role="tablist" aria-label="Chart timeframe">
+                <button class="tf-pill active" data-chart-tf="1m" type="button">1m</button>
+                <button class="tf-pill" data-chart-tf="5m" type="button">5m</button>
+                <button class="tf-pill" data-chart-tf="15m" type="button">15m</button>
+                <button class="tf-pill" data-chart-tf="1h" type="button">1h</button>
+              </div>
               <span class="ohlc-hud mono" id="candle-hud">Hover candle for O/H/L/C</span>
             </div>
-            <div class="candle-wrap" id="candle-chart-wrap"></div>
-            <div class="chart-toggle-row">
-              <button class="btn-subtle" id="toggle-dex-chart" type="button">Show Full DexScreener Chart</button>
-              <span class="muted-tag">Off by default to keep dashboard instant</span>
+            <div class="chart-toggle-row chart-tools-row">
+              <div class="chart-levels-legend mono" id="chart-levels-legend"></div>
+              <button class="btn-subtle" id="toggle-dex-chart" type="button">Open DexScreener Full Chart</button>
             </div>
+            <div class="candle-wrap" id="candle-chart-wrap"></div>
             <div class="dex-iframe-wrap hidden" id="dex-iframe-wrap"></div>
           </div>
 
@@ -249,6 +258,15 @@
             <div class="bubble-hud mono" id="bubble-hud">Hover or click a wallet bubble to inspect address &amp; supply share</div>
             <div class="bubble-svg-wrap" id="bubble-map-wrap"></div>
             <div class="takeaway-box" id="holder-takeaway">—</div>
+          </div>
+
+          <!-- Live Pump.fun Activity & Social Discourse -->
+          <div class="insp-section" id="social-section">
+            <div class="sec-head">
+              <span class="sub-kicker">Live Pump.fun Activity &amp; Social Discourse</span>
+              <span class="muted-tag mono" id="social-updated">—</span>
+            </div>
+            <div id="social-panel"><div class="empty-box">Select a coin to see its Pump.fun activity and social discourse.</div></div>
           </div>
 
           <!-- 5m Buy vs Sell Flow + MTF Structure Strip -->
@@ -279,6 +297,6 @@
     </div>
   </div>
 
-  <script src="./app.js?v=20261226n"></script>
+  <script src="./app.js?v=20261226o"></script>
 </body>
 </html>

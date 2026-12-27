@@ -1,5 +1,5 @@
 // SolanaBot · Real-Time Pro Command Center
-// Reads the live-state Gist + polls DexScreener every 8 seconds directly from the browser.
+// Reads the live-state Gist every 15 seconds + polls DexScreener every 5 seconds directly from the browser.
 (function () {
   "use strict";
 
@@ -9,8 +9,15 @@
   const GIST_API_URL = "https://api.github.com/gists/" + GIST_ID;
   const GIST_RAW_URL = "https://gist.githubusercontent.com/" + GIST_OWNER + "/" + GIST_ID + "/raw/" + GIST_FILE;
   const DEX_TOKENS_URL = "https://api.dexscreener.com/latest/dex/tokens/";
-  const TICK_INTERVAL_SEC = 8;
-  const GIST_INTERVAL_MS = 20000;
+  const TICK_INTERVAL_SEC = 5;
+  const GIST_INTERVAL_MS = 15000;
+  const CHART_TTL_MS = 15000;
+  const CHART_TF = {
+    "1m": "minute?aggregate=1",
+    "5m": "minute?aggregate=5",
+    "15m": "minute?aggregate=15",
+    "1h": "hour?aggregate=1",
+  };
   const MAX_OPEN = 4;
 
   const PT_CLOCK = new Intl.DateTimeFormat("en-US", {
@@ -39,6 +46,10 @@
     dexChartOpen: false,
     dexPairs: new Map(),
     candleFetchCache: new Map(),
+    chartTf: "1m",
+    chartInflight: new Set(),
+    knownOpenIds: null,
+    userPickedCoin: false,
     prevPrices: new Map(),
     flashMap: new Map(), // mint -> "up" | "down"
     tickCountdown: TICK_INTERVAL_SEC,
@@ -119,27 +130,22 @@
     state.refreshing = true;
     try {
       let data = null;
-      const headers = { Accept: "application/vnd.github+json" };
-      if (!force && state.gistEtag) headers["If-None-Match"] = state.gistEtag;
-      const resp = await fetch(GIST_API_URL, { headers, cache: "no-store" });
-      if (resp.status === 304 && state.botState) {
-        state.syncError = false;
-        renderHeader();
-        return;
-      }
-      if (resp.ok) {
-        const et = resp.headers.get("ETag");
-        if (et) state.gistEtag = et;
-        const j = await resp.json();
-        const f = j && j.files && j.files[GIST_FILE];
-        if (f && f.content) data = JSON.parse(f.content);
-        else if (f && f.raw_url) {
-          const r2 = await fetch(f.raw_url + "?t=" + Date.now(), { cache: "no-store" });
-          if (r2.ok) data = await r2.json();
-        }
-      } else {
-        const rRaw = await fetch(GIST_RAW_URL + "?t=" + Date.now(), { cache: "no-store" });
+      // Cache-busted raw gist read every poll so new trades appear without a page reload.
+      try {
+        const rRaw = await fetch(GIST_RAW_URL + "?_t=" + Date.now(), { cache: "no-store" });
         if (rRaw.ok) data = await rRaw.json();
+      } catch (_) { data = null; }
+      if (!data) {
+        const resp = await fetch(GIST_API_URL + "?_t=" + Date.now(), { headers: { Accept: "application/vnd.github+json" }, cache: "no-store" });
+        if (resp.ok) {
+          const j = await resp.json();
+          const f = j && j.files && j.files[GIST_FILE];
+          if (f && f.content && !f.truncated) data = JSON.parse(f.content);
+          else if (f && f.raw_url) {
+            const r2 = await fetch(f.raw_url + (f.raw_url.includes("?") ? "&" : "?") + "_t=" + Date.now(), { cache: "no-store" });
+            if (r2.ok) data = await r2.json();
+          }
+        }
       }
       if (data && typeof data === "object") {
         state.botState = data;
@@ -205,23 +211,50 @@
     }
   }
 
+  function newestOpen(opens) {
+    return [...opens].sort((a, b) => Number(b.id) - Number(a.id))[0] || null;
+  }
+
   function ensureSelectedMint() {
     const bs = state.botState;
     if (!bs) return;
-    if (state.selectedMint) return;
     const opens = bs.open_positions || [];
-    if (opens.length) { state.selectedMint = opens[0].mint; return; }
+    const ids = opens.map(p => Number(p.id));
+    if (state.knownOpenIds === null) {
+      // First load: auto-focus the newest open trade.
+      state.knownOpenIds = new Set(ids);
+      const n = newestOpen(opens);
+      if (n) { state.selectedMint = n.mint; state.tradesTab = "open"; return; }
+    } else {
+      const fresh = opens.filter(p => !state.knownOpenIds.has(Number(p.id)));
+      ids.forEach(id => state.knownOpenIds.add(id));
+      if (fresh.length) {
+        // A brand-new position opened: jump the inspector to it.
+        state.selectedMint = newestOpen(fresh).mint;
+        state.tradesTab = "open";
+        state.userPickedCoin = false;
+        document.querySelectorAll("[data-trades-tab]").forEach(b => b.classList.toggle("active", b.dataset.tradesTab === "open"));
+        return;
+      }
+    }
+    if (state.selectedMint) return;
     const candlesMap = bs.candles_by_mint || {};
     const decs = bs.recent_decisions || [];
     const shortlistedWithCandles = decs.find(d => d.shortlisted && candlesMap[d.mint]);
     if (shortlistedWithCandles) { state.selectedMint = shortlistedWithCandles.mint; return; }
-    const passedWithCandles = decs.find(d => d.hard_checks_passed && candlesMap[d.mint]);
-    if (passedWithCandles) { state.selectedMint = passedWithCandles.mint; return; }
     const radar = bs.radar || bs.scanner_watchlist || [];
-    const radarWithCandles = radar.find(r => candlesMap[r.mint]);
-    if (radarWithCandles) { state.selectedMint = radarWithCandles.mint; return; }
     if (decs.length) { state.selectedMint = decs[0].mint; return; }
     if (radar.length) { state.selectedMint = radar[0].mint; }
+  }
+
+  function selectCoin(mint) {
+    if (!mint) return;
+    state.selectedMint = mint;
+    state.userPickedCoin = true;
+    state.dexChartOpen = false;
+    renderTrades();
+    renderFeed();
+    renderInspector();
   }
 
   function getLivePrice(mint, fallback) {
@@ -470,8 +503,9 @@
         const pct = (px != null && entry > 0) ? ((px - entry) / entry) * 100 : (num(p.unrealized_pnl_pct) || 0);
         const prog = Math.max(0, Math.min(100, ((pct + 20) / 55) * 100)); // -20% stop to +35% trim1
         const flash = getFlashClass(p.mint);
-        return '<div class="trade-row" data-open-id="' + p.id + '">' +
-          '<div><div class="tr-sym">' + esc(p.symbol) + '</div><div class="tr-sub mono">Entry ' + fmtPrice(entry) + ' · ' + fmtAge(p.age_minutes) + '</div></div>' +
+        const sel = state.selectedMint === p.mint ? " selected" : "";
+        return '<div class="trade-row' + sel + '" data-open-id="' + p.id + '" data-mint="' + esc(p.mint) + '">' +
+          '<div><div class="tr-sym">#' + esc(p.id) + ' ' + esc(p.symbol) + '</div><div class="tr-sub mono">Entry ' + fmtPrice(entry) + ' · ' + fmtAge(p.age_minutes) + '</div></div>' +
           '<div><div class="mono ' + flash + '">' + fmtPrice(px) + '</div><div class="tr-sub mono">Cost ' + fmtMoney(cost, false) + '</div></div>' +
           '<div><div class="mono ' + clsSign(unreal) + ' ' + flash + '">' + fmtMoney(unreal, true) + ' (' + fmtPct(pct, 1) + ')</div>' +
           '<div class="ladder-mini" title="Progress from -20% stop to +35% Trim 1"><div class="ladder-mini-fill" style="width:' + prog.toFixed(0) + '%"></div></div></div>' +
@@ -479,7 +513,7 @@
         '</div>';
       }).join("");
       body.querySelectorAll("[data-open-id]").forEach(el => {
-        el.addEventListener("click", () => openDrawer("open", Number(el.dataset.openId)));
+        el.addEventListener("click", () => selectCoin(el.dataset.mint));
       });
     } else if (state.tradesTab === "closed") {
       if (!closed.length) {
@@ -489,15 +523,16 @@
       body.innerHTML = closed.slice(0, 25).map(t => {
         const pnl = num(t.realized_pnl_usd) || 0;
         const pct = num(t.realized_pnl_pct) || 0;
-        return '<div class="trade-row" data-closed-id="' + t.id + '">' +
-          '<div><div class="tr-sym">' + esc(t.symbol) + '</div><div class="tr-sub">' + esc(scrub(t.exit_reason || "Closed")) + '</div></div>' +
+        const sel = state.selectedMint === t.mint ? " selected" : "";
+        return '<div class="trade-row' + sel + '" data-closed-id="' + t.id + '" data-mint="' + esc(t.mint || "") + '">' +
+          '<div><div class="tr-sym">#' + esc(t.id) + ' ' + esc(t.symbol) + '</div><div class="tr-sub">' + esc(scrub(t.exit_reason || "Closed")) + '</div></div>' +
           '<div class="mono">' + fmtPrice(t.entry_price_usd) + ' → ' + fmtPrice(t.exit_price_usd) + '</div>' +
           '<div class="mono ' + clsSign(pnl) + '">' + fmtMoney(pnl, true) + ' (' + fmtPct(pct, 1) + ')</div>' +
           '<div><span class="badge">Detail →</span></div>' +
         '</div>';
       }).join("");
       body.querySelectorAll("[data-closed-id]").forEach(el => {
-        el.addEventListener("click", () => openDrawer("closed", Number(el.dataset.closedId)));
+        el.addEventListener("click", () => selectCoin(el.dataset.mint));
       });
     } else {
       if (!txs.length) {
@@ -643,7 +678,8 @@
       }
       body.innerHTML = banner + pfRows.map(p => {
         const gp = num(p.graduation_progress_pct) || 0;
-        return '<div class="pf-card" data-select-mint="' + esc(p.mint) + '">' +
+        const sel = state.selectedMint === p.mint ? " selected" : "";
+        return '<div class="pf-card' + sel + '" data-select-mint="' + esc(p.mint) + '">' +
           '<div class="dec-top">' +
             '<div class="dec-left"><span class="dec-sym">' + esc(p.symbol) + '</span>' +
               (p.complete ? '<span class="badge badge-pos">GRADUATED</span>' : '<span class="badge badge-warn">PRE-GRAD</span>') +
@@ -694,14 +730,7 @@
     }
 
     body.querySelectorAll("[data-select-mint]").forEach(el => {
-      el.addEventListener("click", () => {
-        const m = el.dataset.selectMint;
-        if (!m) return;
-        state.selectedMint = m;
-        state.dexChartOpen = false;
-        renderFeed();
-        renderInspector();
-      });
+      el.addEventListener("click", () => selectCoin(el.dataset.selectMint));
     });
   }
 
@@ -726,14 +755,16 @@
     const open = (bs.open_positions || []).find(x => x.mint === mint) || null;
     const pair = state.dexPairs.get(mint) || null;
     const candlesObj = (bs.candles_by_mint || {})[mint] || null;
+    const closed = (bs.closed_trades || []).find(x => x.mint === mint) || null;
     const holders = (bs.holders_by_mint || {})[mint] || (rad && rad.top_holders) || [];
-    return { dec, rad, pf, open, pair, candlesObj, holders };
+    const social = (bs.social_by_mint || {})[mint] || null;
+    return { dec, rad, pf, open, closed, pair, candlesObj, holders, social };
   }
 
   function renderInspector() {
     const mint = state.selectedMint;
     if (!mint || !state.botState) return;
-    const { dec, rad, pf, open, pair, candlesObj, holders } = findCoinData(mint);
+    const { dec, rad, pf, open, closed, pair, candlesObj, holders, social } = findCoinData(mint);
 
     const sym = (open && open.symbol) || (dec && dec.symbol) || (rad && rad.symbol) || (pf && pf.symbol) || (pair && pair.baseToken && pair.baseToken.symbol) || shortMint(mint);
     const dex = (dec && dec.dex) || (rad && rad.dex) || (pair && pair.dexId) || (pf ? "pumpfun" : "solana");
@@ -810,13 +841,15 @@
     }).join("");
     $("insp-gate-summary").textContent = passCnt + " / 8 PASS";
 
-    // Native 1m Candle + VWAP SVG Chart (on-demand GeckoTerminal fetch when cache is empty)
-    renderCandleChart(candlesObj, mint, pair);
+    renderPositionPanel(open, closed, mint);
+
+    // Native multi-timeframe Candle + VWAP SVG Chart (live GeckoTerminal, 15s refresh)
+    renderCandleChart(mint, pair);
 
     // DexScreener collapsible toggle
     const dexWrap = $("dex-iframe-wrap");
     const dexBtn = $("toggle-dex-chart");
-    dexBtn.textContent = state.dexChartOpen ? "Hide Full DexScreener Chart" : "Show Full DexScreener Chart";
+    dexBtn.textContent = state.dexChartOpen ? "Hide DexScreener Full Chart" : "Open DexScreener Full Chart";
     dexWrap.classList.toggle("hidden", !state.dexChartOpen);
     if (state.dexChartOpen) {
       const src = "https://dexscreener.com/solana/" + encodeURIComponent(mint) + "?embed=1&theme=dark&trades=0&info=0";
@@ -829,7 +862,10 @@
     }
 
     // Real Per-Wallet Interactive SVG Holder Bubble Map
-    renderHolderBubbleMap(holders, dec, rad);
+    renderHolderBubbleMap(holders, dec || open || closed, rad || open || closed);
+
+    // Live Pump.fun activity + social discourse
+    renderSocialPanel(mint, social, pf, pair);
 
     // 5m Buy vs Sell Flow + Multi-Timeframe Strip
     renderFlowAndMtf(pair, dec, rad);
@@ -849,13 +885,6 @@
 
   function dexChartButton(mint) {
     return '<a class="ext-link" style="display:inline-block;margin-top:10px;padding:8px 12px;border:1px solid #38bdf8;border-radius:8px;color:#e0f2fe;font-weight:600;" href="https://dexscreener.com/solana/' + esc(mint) + '" target="_blank" rel="noopener">Open Live DexScreener Chart</a>';
-  }
-
-  function showPreGraduationNote(mint) {
-    const wrap = $("candle-chart-wrap");
-    const hud = $("candle-hud");
-    hud.textContent = "No GeckoTerminal 1m candles";
-    wrap.innerHTML = '<div style="padding:18px;text-align:center;color:#94a3b8;font-size:12px;">Pre-graduation pool — not indexed on GeckoTerminal yet<br/>' + dexChartButton(mint) + '</div>';
   }
 
   async function resolvePairAddress(mint, pair) {
@@ -881,79 +910,142 @@
     return null;
   }
 
-  async function fetchOnDemandCandles(mint, pair) {
-    const pairAddress = await resolvePairAddress(mint, pair);
-    if (!pairAddress) {
-      state.candleFetchCache.set("mint:" + mint, { status: "empty" });
-      if (state.selectedMint === mint) showPreGraduationNote(mint);
-      return;
-    }
-    const cached = state.candleFetchCache.get(pairAddress);
-    if (cached && cached.status === "ok") {
-      if (state.selectedMint === mint) renderCandleChart(cached, mint, pair);
-      return;
-    }
-    if (cached && (cached.status === "empty" || cached.status === "loading")) {
-      if (cached.status === "empty" && state.selectedMint === mint) showPreGraduationNote(mint);
-      return;
-    }
-    state.candleFetchCache.set(pairAddress, { status: "loading" });
-    try {
-      const url = "https://api.geckoterminal.com/api/v2/networks/solana/pools/" + encodeURIComponent(pairAddress) + "/ohlcv/minute?aggregate=1&limit=30";
-      const resp = await fetch(url, { cache: "no-store" });
-      if (!resp.ok) {
-        state.candleFetchCache.set(pairAddress, { status: "empty" });
-        if (state.selectedMint === mint) showPreGraduationNote(mint);
-        return;
-      }
-      const j = await resp.json();
-      const list = (((j || {}).data || {}).attributes || {}).ohlcv_list;
-      const rows = Array.isArray(list) ? list.slice() : [];
-      rows.sort((a, b) => Number(a[0]) - Number(b[0]));
-      const cleaned = [];
-      for (const c of rows.slice(-30)) {
-        if (!Array.isArray(c) || c.length < 6) continue;
-        cleaned.push([Number(c[0]), Number(c[1]), Number(c[2]), Number(c[3]), Number(c[4]), Number(c[5])]);
-      }
-      if (cleaned.length < 3) {
-        state.candleFetchCache.set(pairAddress, { status: "empty" });
-        if (state.selectedMint === mint) showPreGraduationNote(mint);
-        return;
-      }
-      const obj = { status: "ok", candles: cleaned, vwap: computeVwap(cleaned) };
-      state.candleFetchCache.set(pairAddress, obj);
-      if (state.selectedMint === mint) renderCandleChart(obj, mint, pair);
-    } catch (_) {
-      state.candleFetchCache.set(pairAddress, { status: "empty" });
-      if (state.selectedMint === mint) showPreGraduationNote(mint);
-    }
-  }
-
-  function renderCandleChart(candlesObj, mint, pair) {
+  function showNoCandlesNote(mint, tf) {
     const wrap = $("candle-chart-wrap");
     const hud = $("candle-hud");
-    let candles = candlesObj && Array.isArray(candlesObj.candles) ? candlesObj.candles : [];
-    let vwap = candlesObj ? num(candlesObj.vwap) : null;
+    hud.textContent = "No GeckoTerminal " + tf + " candles";
+    wrap.dataset.tf = tf;
+    wrap.dataset.mint = mint;
+    wrap.dataset.bars = "0";
+    wrap.innerHTML = '<div style="padding:18px;text-align:center;color:#94a3b8;font-size:12px;">No ' + esc(tf) + ' candles indexed on GeckoTerminal for this pool yet (common for pre-graduation Pump.fun coins)<br/>' + dexChartButton(mint) + '</div>';
+    const lg = $("chart-levels-legend");
+    if (lg) lg.innerHTML = "";
+  }
 
-    if (candles.length < 3) {
-      const pairAddress = (pair && pair.pairAddress) || ((state.dexPairs.get(mint) || {}).pairAddress) || null;
-      const cached = pairAddress ? state.candleFetchCache.get(pairAddress) : state.candleFetchCache.get("mint:" + mint);
-      if (cached && cached.status === "ok" && Array.isArray(cached.candles) && cached.candles.length >= 3) {
-        candles = cached.candles;
-        vwap = num(cached.vwap);
-        candlesObj = cached;
-      } else if (cached && cached.status === "empty") {
-        showPreGraduationNote(mint);
-        return;
+  function chartKey(pairAddress, tf) { return pairAddress + "|" + tf; }
+
+  let geckoChain = Promise.resolve();
+  let geckoLastAt = 0;
+  function geckoFetch(url) {
+    const run = geckoChain.then(async () => {
+      for (let attempt = 0; attempt < 3; attempt++) {
+        const wait = geckoLastAt + 350 - Date.now();
+        if (wait > 0) await new Promise(r => setTimeout(r, wait));
+        geckoLastAt = Date.now();
+        const resp = await fetch(url, { cache: "no-store" }).catch(() => null);
+        if (resp && resp.ok) return resp;
+        if (resp && resp.status === 404) return resp;
+        await new Promise(r => setTimeout(r, 1500 * (attempt + 1)));
+      }
+      return null;
+    });
+    geckoChain = run.catch(() => null);
+    return run;
+  }
+
+  async function fetchChartCandles(mint, pair, tf, force) {
+    const pairAddress = await resolvePairAddress(mint, pair);
+    if (state.selectedMint !== mint || state.chartTf !== tf) return;
+    if (!pairAddress) {
+      state.candleFetchCache.set("mint:" + mint + "|" + tf, { status: "empty", at: Date.now() });
+      showNoCandlesNote(mint, tf);
+      return;
+    }
+    const key = chartKey(pairAddress, tf);
+    if (state.chartInflight.has(key)) return;
+    const cached = state.candleFetchCache.get(key);
+    if (!force && cached && cached.status === "ok" && Date.now() - cached.at < CHART_TTL_MS) return;
+    state.chartInflight.add(key);
+    try {
+      const url = "https://api.geckoterminal.com/api/v2/networks/solana/pools/" + encodeURIComponent(pairAddress) +
+        "/ohlcv/" + CHART_TF[tf] + "&limit=40&currency=usd";
+      // Serialize GeckoTerminal calls (~350ms apart) so bursts don't trip rate limits.
+      const resp = await geckoFetch(url);
+      if (!resp || !resp.ok) {
+        if (!(cached && cached.status === "ok")) state.candleFetchCache.set(key, { status: "empty", at: Date.now() - CHART_TTL_MS + 5000 });
       } else {
-        hud.textContent = "Loading 1m candles...";
-        wrap.innerHTML = '<div style="padding:18px;text-align:center;color:#94a3b8;font-size:12px;">Loading 1m candles...</div>';
-        if (!cached || cached.status !== "loading") fetchOnDemandCandles(mint, pair);
-        return;
+        const j = await resp.json();
+        const list = (((j || {}).data || {}).attributes || {}).ohlcv_list;
+        const rows = Array.isArray(list) ? list.slice() : [];
+        rows.sort((a, b) => Number(a[0]) - Number(b[0]));
+        const cleaned = [];
+        for (const c of rows.slice(-40)) {
+          if (!Array.isArray(c) || c.length < 6) continue;
+          cleaned.push([Number(c[0]), Number(c[1]), Number(c[2]), Number(c[3]), Number(c[4]), Number(c[5])]);
+        }
+        if (cleaned.length >= 2) {
+          state.candleFetchCache.set(key, { status: "ok", candles: cleaned, vwap: computeVwap(cleaned), at: Date.now(), pairAddress, tf });
+        } else if (!(cached && cached.status === "ok")) {
+          state.candleFetchCache.set(key, { status: "empty", at: Date.now() });
+        }
+      }
+    } catch (_) {
+      if (!(cached && cached.status === "ok")) state.candleFetchCache.set(key, { status: "empty", at: Date.now() });
+    } finally {
+      state.chartInflight.delete(key);
+    }
+    if (state.selectedMint === mint && state.chartTf === tf) renderCandleChart(mint, pair);
+  }
+
+  function positionLevels(mint) {
+    const bs = state.botState || {};
+    const open = (bs.open_positions || []).find(x => x.mint === mint);
+    if (!open) return [];
+    const lad = open.ladder || {};
+    const entry = num(lad.entry_price_usd) || num(open.entry_price_usd);
+    if (!entry) return [];
+    const lv = [
+      { key: "entry", label: "Entry", price: entry, color: "#38bdf8" },
+      { key: "stop", label: "Stop -20%", price: num(lad.stop_price_usd) || entry * 0.8, color: "#f43f5e" },
+      { key: "add", label: "Add +15%", price: num(lad.scale_in_price_usd) || entry * 1.15, color: "#a78bfa" },
+      { key: "trim1", label: "Trim 1 +35%", price: num(lad.trim1_price_usd) || entry * 1.35, color: "#10b981" },
+    ];
+    return lv.filter(l => l.price && l.price > 0);
+  }
+
+  function renderCandleChart(mint, pair) {
+    const wrap = $("candle-chart-wrap");
+    const hud = $("candle-hud");
+    const tf = state.chartTf;
+    const title = $("candle-title");
+    if (title) title.textContent = "Live " + tf + " Candles + VWAP";
+    document.querySelectorAll("[data-chart-tf]").forEach(b => b.classList.toggle("active", b.dataset.chartTf === tf));
+
+    const bs = state.botState || {};
+    const pairAddress = (pair && pair.pairAddress) || ((state.dexPairs.get(mint) || {}).pairAddress) || null;
+    let cached = pairAddress ? state.candleFetchCache.get(chartKey(pairAddress, tf)) : null;
+    if (!cached) {
+      // pair unknown yet: look for any cached entry for this tf fetched earlier via resolved pair
+      for (const [k, v] of state.candleFetchCache.entries()) {
+        if (k.startsWith("mint:" + mint + "|") && k.endsWith("|" + tf)) { cached = v; break; }
       }
     }
+    let candles = cached && cached.status === "ok" ? cached.candles : [];
+    let vwap = cached ? num(cached.vwap) : null;
 
-    const W = 520, H = 206, padL = 8, padR = 58, padT = 14, padB = 34;
+    if (candles.length < 2 && tf === "1m") {
+      const pre = (bs.candles_by_mint || {})[mint];
+      if (pre && Array.isArray(pre.candles) && pre.candles.length >= 3) {
+        candles = pre.candles;
+        vwap = num(pre.vwap);
+      }
+    }
+    const stale = !cached || Date.now() - (cached.at || 0) >= CHART_TTL_MS;
+    if (stale) fetchChartCandles(mint, pair, tf, false);
+
+    if (candles.length < 2) {
+      if (cached && cached.status === "empty") { showNoCandlesNote(mint, tf); return; }
+      hud.textContent = "Loading " + tf + " candles...";
+      wrap.dataset.tf = tf;
+      wrap.dataset.mint = mint;
+      wrap.dataset.bars = "0";
+      wrap.innerHTML = '<div style="padding:18px;text-align:center;color:#94a3b8;font-size:12px;">Loading live ' + esc(tf) + ' candles...</div>';
+      const lg0 = $("chart-levels-legend");
+      if (lg0) lg0.innerHTML = "";
+      return;
+    }
+
+    const W = 520, H = 220, padL = 8, padR = 70, padT = 14, padB = 34;
     const chartH = H - padT - padB;
     const volH = 26;
     const priceH = chartH - volH - 6;
@@ -965,16 +1057,30 @@
       if (c[5] > maxV) maxV = c[5];
     }
     if (vwap != null) { minP = Math.min(minP, vwap); maxP = Math.max(maxP, vwap); }
+
+    // Position levels: include those inside or near (within 12% of span) the visible range.
+    const levels = positionLevels(mint);
+    const span0 = (maxP - minP) || maxP * 0.02 || 1e-12;
+    const drawn = [];
+    const offscreen = [];
+    for (const l of levels) {
+      if (l.price >= minP - span0 * 0.12 && l.price <= maxP + span0 * 0.12) {
+        drawn.push(l);
+        minP = Math.min(minP, l.price);
+        maxP = Math.max(maxP, l.price);
+      } else {
+        offscreen.push(l);
+      }
+    }
     const padP = (maxP - minP) * 0.08 || maxP * 0.02 || 1e-9;
-    minP -= padP; maxP += padP;
+    minP = Math.max(minP - padP, minP > 0 ? minP * 0.5 : 0); maxP += padP;
 
     const n = candles.length;
     const stepX = (W - padL - padR) / n;
     const bodyW = Math.max(3, Math.min(12, stepX * 0.64));
     const yOf = (p) => padT + (1 - (p - minP) / (maxP - minP)) * priceH;
 
-    let svgParts = [];
-    // Horizontal grid lines
+    const svgParts = [];
     for (let g = 0; g <= 3; g++) {
       const py = padT + (g / 3) * priceH;
       const pv = maxP - (g / 3) * (maxP - minP);
@@ -982,15 +1088,12 @@
       svgParts.push('<text x="' + (W - padR + 4) + '" y="' + (py + 3).toFixed(1) + '" fill="#64748b" font-size="9" font-family="JetBrains Mono">' + fmtPrice(pv).replace("$", "") + '</text>');
     }
 
-    // VWAP dashed gold line
     if (vwap != null) {
       const vy = yOf(vwap);
       svgParts.push('<line x1="' + padL + '" y1="' + vy.toFixed(1) + '" x2="' + (W - padR) + '" y2="' + vy.toFixed(1) + '" stroke="#f59e0b" stroke-dasharray="4,3" stroke-width="1.3"/>');
-      svgParts.push('<rect x="' + (W - padR + 2) + '" y="' + (vy - 7).toFixed(1) + '" width="54" height="14" rx="3" fill="rgba(245,158,11,0.22)"/>');
-      svgParts.push('<text x="' + (W - padR + 5) + '" y="' + (vy + 3).toFixed(1) + '" fill="#fcd34d" font-size="8.5" font-family="JetBrains Mono">VWAP</text>');
+      svgParts.push('<text x="' + (padL + 3) + '" y="' + (vy - 3).toFixed(1) + '" fill="#fcd34d" font-size="8.5" font-family="JetBrains Mono">VWAP ' + fmtPrice(vwap).replace("$", "") + '</text>');
     }
 
-    // Candles + Volume bars + interactive hit columns
     candles.forEach((c, idx) => {
       const [ts, o, h, l, cl, v] = c;
       const cx = padL + idx * stepX + stepX / 2;
@@ -998,37 +1101,56 @@
       const col = up ? "#10b981" : "#f43f5e";
       const yH = yOf(h), yL = yOf(l), yO = yOf(o), yC = yOf(cl);
       const top = Math.min(yO, yC), bh = Math.max(1.5, Math.abs(yC - yO));
-
-      // Volume bar at bottom
       const vh = maxV > 0 ? Math.max(1, (v / maxV) * volH) : 1;
       const vy = H - padB - vh;
       svgParts.push('<rect x="' + (cx - bodyW / 2).toFixed(1) + '" y="' + vy.toFixed(1) + '" width="' + bodyW.toFixed(1) + '" height="' + vh.toFixed(1) + '" fill="' + (up ? "rgba(16,185,129,0.26)" : "rgba(244,63,94,0.26)") + '"/>');
-
-      // Wick & Body
       svgParts.push('<line x1="' + cx.toFixed(1) + '" y1="' + yH.toFixed(1) + '" x2="' + cx.toFixed(1) + '" y2="' + yL.toFixed(1) + '" stroke="' + col + '" stroke-width="1.2"/>');
       svgParts.push('<rect x="' + (cx - bodyW / 2).toFixed(1) + '" y="' + top.toFixed(1) + '" width="' + bodyW.toFixed(1) + '" height="' + bh.toFixed(1) + '" rx="1" fill="' + col + '"/>');
-
-      // Transparent hover hit band
       svgParts.push('<rect class="c-hit" data-idx="' + idx + '" x="' + (padL + idx * stepX).toFixed(1) + '" y="' + padT + '" width="' + stepX.toFixed(1) + '" height="' + (H - padT - padB) + '" fill="transparent" style="cursor:crosshair"/>');
     });
 
-    // Time labels (start, mid, end in PT)
+    // Labeled horizontal position levels
+    const usedY = [];
+    drawn.sort((a, b) => b.price - a.price).forEach(l => {
+      const ly = yOf(l.price);
+      svgParts.push('<line class="lvl-' + l.key + '" x1="' + padL + '" y1="' + ly.toFixed(1) + '" x2="' + (W - padR) + '" y2="' + ly.toFixed(1) + '" stroke="' + l.color + '" stroke-width="1.2" stroke-dasharray="6,3" opacity="0.95"/>');
+      let labelY = ly;
+      while (usedY.some(y => Math.abs(y - labelY) < 11)) labelY += 11;
+      usedY.push(labelY);
+      svgParts.push('<rect x="' + (W - padR + 2) + '" y="' + (labelY - 6).toFixed(1) + '" width="66" height="12" rx="3" fill="' + l.color + '" opacity="0.9"/>');
+      svgParts.push('<text x="' + (W - padR + 5) + '" y="' + (labelY + 3).toFixed(1) + '" fill="#04121f" font-size="8" font-weight="700" font-family="JetBrains Mono">' + esc(l.label) + '</text>');
+    });
+
+    const fmtT = (ts) => {
+      const d = new Date(ts * 1000);
+      return tf === "1h" ? PT_SHORT.format(d) : PT_HM.format(d);
+    };
     [0, Math.floor(n / 2), n - 1].forEach(i => {
-      const ts = candles[i][0] * 1000;
       const cx = padL + i * stepX + stepX / 2;
-      svgParts.push('<text x="' + cx.toFixed(1) + '" y="' + (H - 8) + '" text-anchor="middle" fill="#64748b" font-size="9" font-family="JetBrains Mono">' + PT_HM.format(new Date(ts)) + '</text>');
+      svgParts.push('<text x="' + cx.toFixed(1) + '" y="' + (H - 8) + '" text-anchor="middle" fill="#64748b" font-size="9" font-family="JetBrains Mono">' + fmtT(candles[i][0]) + '</text>');
     });
 
     const last = candles[n - 1];
-    hud.textContent = "Last O:" + fmtPrice(last[1]) + " H:" + fmtPrice(last[2]) + " L:" + fmtPrice(last[3]) + " C:" + fmtPrice(last[4]) + (vwap ? " · VWAP:" + fmtPrice(vwap) : "");
-
+    hud.textContent = tf + " · " + n + " bars · Last O:" + fmtPrice(last[1]) + " H:" + fmtPrice(last[2]) + " L:" + fmtPrice(last[3]) + " C:" + fmtPrice(last[4]) + (vwap ? " · VWAP:" + fmtPrice(vwap) : "");
+    wrap.dataset.tf = tf;
+    wrap.dataset.mint = mint;
+    wrap.dataset.bars = String(n);
+    wrap.dataset.firstTs = String(candles[0][0]);
+    wrap.dataset.lastTs = String(last[0]);
     wrap.innerHTML = '<svg viewBox="0 0 ' + W + ' ' + H + '" width="100%" height="100%">' + svgParts.join("") + '</svg>';
+
+    const lg = $("chart-levels-legend");
+    if (lg) {
+      lg.innerHTML = levels.length
+        ? levels.map(l => '<span class="lvl-chip" style="color:' + l.color + '">' + esc(l.label) + ' ' + fmtPrice(l.price) + (offscreen.includes(l) ? ' <span style="opacity:.7">(off chart)</span>' : '') + '</span>').join("")
+        : '';
+    }
+
     wrap.querySelectorAll(".c-hit").forEach(el => {
       el.addEventListener("mouseenter", () => {
         const c = candles[Number(el.dataset.idx)];
         if (!c) return;
-        const tLbl = PT_HM.format(new Date(c[0] * 1000)) + " PT";
-        hud.textContent = tLbl + " · O:" + fmtPrice(c[1]) + " H:" + fmtPrice(c[2]) + " L:" + fmtPrice(c[3]) + " C:" + fmtPrice(c[4]) + " · Vol:" + fmtUsd(c[5], false);
+        hud.textContent = tf + " · " + PT_SHORT.format(new Date(c[0] * 1000)) + " PT · O:" + fmtPrice(c[1]) + " H:" + fmtPrice(c[2]) + " L:" + fmtPrice(c[3]) + " C:" + fmtPrice(c[4]) + " · Vol:" + fmtUsd(c[5], false);
       });
     });
   }
@@ -1164,6 +1286,154 @@
     ).join("");
   }
 
+
+  // --- Live Position P&L + Staged Exit Ladder in the inspector ---
+  function renderPositionPanel(open, closed, mint) {
+    const el = $("insp-position-panel");
+    if (!el) return;
+    const item = open || closed;
+    if (!item) { el.classList.add("hidden"); el.innerHTML = ""; return; }
+    el.classList.remove("hidden");
+    const isOpen = Boolean(open);
+    const entry = num(item.entry_price_usd) || 0;
+    let html = "";
+    if (isOpen) {
+      const px = getLivePrice(mint, item.current_price_usd);
+      const tokens = num(item.tokens_held) || 0;
+      const cost = num(item.cost_basis_usd) || 0;
+      const unreal = (px != null && tokens > 0) ? (px * tokens - cost) : (num(item.unrealized_pnl_usd) || 0);
+      const pct = (px != null && entry > 0) ? ((px - entry) / entry) * 100 : (num(item.unrealized_pnl_pct) || 0);
+      const flash = getFlashClass(mint);
+      const lad = item.ladder || {};
+      const steps = [
+        ["Hard Stop (-20%)", num(lad.stop_price_usd) || entry * 0.8, "neg", false],
+        ["Winner Add (+15%)", num(lad.scale_in_price_usd) || entry * 1.15, "accent", Boolean(lad.scale_in_done)],
+        ["Trim 1 (+35%)", num(lad.trim1_price_usd) || entry * 1.35, "pos", Boolean(lad.trim1_done)],
+        ["Trim 2 (+80%)", num(lad.trim2_price_usd) || entry * 1.8, "pos", Boolean(lad.trim2_done)],
+      ];
+      html = '<div class="pos-panel">' +
+        '<div class="pos-head"><span class="badge badge-pos">OPEN TRADE #' + esc(item.id) + ' ' + esc(item.symbol) + '</span>' +
+        '<span class="muted-tag mono">Held ' + fmtAge(item.age_minutes) + ' · Cost ' + fmtMoney(cost, false) + '</span></div>' +
+        '<div class="pos-grid">' +
+          '<div class="mini-stat"><span class="ms-lbl">Entry</span><strong class="ms-val mono">' + fmtPrice(entry) + '</strong></div>' +
+          '<div class="mini-stat"><span class="ms-lbl">Live Price</span><strong class="ms-val mono ' + flash + '">' + fmtPrice(px) + '</strong></div>' +
+          '<div class="mini-stat"><span class="ms-lbl">Unrealized P&amp;L</span><strong class="ms-val mono ' + clsSign(unreal) + ' ' + flash + '">' + fmtMoney(unreal, true) + '</strong></div>' +
+          '<div class="mini-stat"><span class="ms-lbl">vs Entry</span><strong class="ms-val mono ' + clsSign(pct) + '">' + fmtPct(pct, 2) + '</strong></div>' +
+        '</div>' +
+        '<div class="pos-ladder"><div class="sub-kicker">Staged Exit Ladder</div>' +
+        steps.map(([lbl, lvl, tone, done]) => {
+          const dist = (px != null && lvl > 0) ? ((lvl - px) / px) * 100 : null;
+          return '<div class="pos-step"><span>' + lbl + (done ? ' <span class="badge badge-pos">DONE</span>' : '') + '</span><strong class="mono ' + tone + '">' + fmtPrice(lvl) +
+            (dist != null ? '<span class="dist">' + fmtPct(dist, 1) + ' away</span>' : '') + '</strong></div>';
+        }).join("") + '</div>' +
+        (item.management_note ? '<div class="social-note">' + esc(scrub(item.management_note)) + '</div>' : '') +
+      '</div>';
+    } else {
+      const pnl = num(item.realized_pnl_usd) || 0;
+      html = '<div class="pos-panel">' +
+        '<div class="pos-head"><span class="badge">CLOSED TRADE #' + esc(item.id) + ' ' + esc(item.symbol) + '</span>' +
+        '<span class="muted-tag">' + esc(scrub(item.exit_reason || "Closed")) + '</span></div>' +
+        '<div class="pos-grid">' +
+          '<div class="mini-stat"><span class="ms-lbl">Entry</span><strong class="ms-val mono">' + fmtPrice(entry) + '</strong></div>' +
+          '<div class="mini-stat"><span class="ms-lbl">Exit</span><strong class="ms-val mono">' + fmtPrice(item.exit_price_usd) + '</strong></div>' +
+          '<div class="mini-stat"><span class="ms-lbl">Realized P&amp;L</span><strong class="ms-val mono ' + clsSign(pnl) + '">' + fmtMoney(pnl, true) + '</strong></div>' +
+          '<div class="mini-stat"><span class="ms-lbl">Peak</span><strong class="ms-val mono">' + fmtPrice(item.peak_price_usd) + '</strong></div>' +
+        '</div>' +
+        (item.thesis_summary ? '<div class="social-note">' + esc(scrub(item.thesis_summary)) + '</div>' : '') +
+      '</div>';
+    }
+    el.innerHTML = html;
+  }
+
+  // --- Live Pump.fun Activity & Social Discourse ---
+  function fmtWhen(iso) {
+    if (!iso) return "";
+    const d = new Date(typeof iso === "number" ? iso : iso);
+    if (Number.isNaN(d.getTime())) return "";
+    return PT_SHORT.format(d) + " PT";
+  }
+  function renderSocialPanel(mint, social, pf, pair) {
+    const el = $("social-panel");
+    if (!el) return;
+    const meta = (social && social.pumpfun_meta) || {};
+    const upd = $("social-updated");
+    if (upd) upd.textContent = social && social.fetched_at ? ("Pump.fun data " + fmtWhen(social.fetched_at)) : "";
+
+    const pumpUrl = (social && social.pumpfun_url) || ("https://pump.fun/coin/" + mint);
+    const xUrl = (social && social.x_search_url) || ("https://x.com/search?q=" + encodeURIComponent(mint) + "&f=live");
+
+    let complete = meta.complete;
+    if (complete == null && pf) complete = Boolean(pf.complete);
+    let grad = num(meta.graduation_progress_pct);
+    if (grad == null && pf) grad = num(pf.graduation_progress_pct);
+    if (grad == null && complete) grad = 100;
+    const pick = (a, b) => (a != null ? a : (b != null ? b : null));
+    const dev = pick(meta.dev_pct, pf && pf.dev_pct);
+    const top10 = pick(meta.top10_pct, pf && pf.top10_pct);
+    const bund = pick(meta.bundler_pct, pf && pf.bundler_pct);
+    const snip = pick(meta.sniper_pct, pf && pf.sniper_pct);
+    const replies = meta.reply_count;
+    const pctTxt = (v) => v == null ? "—" : Number(v).toFixed(1) + "%";
+
+    const statusBadge = complete === true
+      ? '<span class="badge badge-pos">GRADUATED · LIVE ON DEX</span>'
+      : complete === false
+        ? '<span class="badge badge-warn">PRE-GRADUATION PUMP.FUN</span>'
+        : (meta.listed_on_pumpfun === false ? '<span class="badge">NOT A PUMP.FUN LAUNCH</span>' : '<span class="badge">PUMP.FUN STATUS UNKNOWN</span>');
+
+    let socials = Array.isArray(social && social.socials) ? social.socials.slice() : [];
+    if (!socials.length && pair && pair.info) {
+      (pair.info.socials || []).forEach(x => { if (x && x.url) socials.push({ type: x.type || "link", url: x.url }); });
+      (pair.info.websites || []).forEach(x => { if (x && x.url) socials.push({ type: "website", url: x.url }); });
+    }
+    const label = { twitter: "X / Twitter", telegram: "Telegram", website: "Website" };
+
+    const comments = (social && Array.isArray(social.comments)) ? social.comments : [];
+    const discourse = (social && Array.isArray(social.discourse)) ? social.discourse : [];
+
+    let feed = "";
+    if (comments.length) {
+      feed = '<div class="sub-kicker" style="margin-top:8px">Recent Pump.fun Comments</div><div class="discourse-list">' +
+        comments.slice(0, 8).map(c => '<div class="discourse-item"><div class="d-head"><span class="d-user">' + esc(c.user || "anon") + '</span><span>' + esc(fmtWhen(c.ts)) + '</span></div>' + esc(scrub(c.text)) + '</div>').join("") + '</div>';
+    } else {
+      if (social && social.discourse_summary) {
+        feed += '<div class="social-desc"><strong>Pump.fun discourse summary:</strong> ' + esc(scrub(social.discourse_summary)) + '</div>';
+      }
+      if (discourse.length) {
+        feed += '<div class="sub-kicker" style="margin-top:8px">Recent Pump.fun Callouts (real posts about this coin)</div><div class="discourse-list">' +
+          discourse.slice(0, 6).map(c => '<div class="discourse-item"><div class="d-head"><span class="d-user">@' + esc(c.user || "anon") + '</span><span>' + esc(fmtWhen(c.ts)) + '</span></div>' + esc(scrub(c.text)) + '</div>').join("") + '</div>';
+      }
+      feed += '<div class="social-note">Pump.fun comment replies are not available from Pump.fun\'s public API right now' +
+        (social ? '' : ' and this coin is outside the bot\'s social export set') +
+        (discourse.length || (social && social.discourse_summary) ? '' : ', and Pump.fun has no public callouts for this coin') +
+        '. Open the live comment stream directly:</div>';
+    }
+
+    el.innerHTML =
+      '<div class="social-status-row">' + statusBadge +
+        (meta.holders != null ? '<span class="muted-tag mono">' + Number(meta.holders).toLocaleString() + ' holders</span>' : '') +
+        (meta.creator ? '<span class="muted-tag mono">Creator ' + esc(shortMint(meta.creator)) + '</span>' : '') +
+      '</div>' +
+      (complete === true ? '' : '<div class="grad-bar-wrap"><div class="grad-bar-top"><span>Graduation Progress</span><strong class="mono">' + (grad != null ? grad.toFixed(1) + "%" : "—") + '</strong></div><div class="grad-track"><div class="grad-fill" style="width:' + Math.min(100, grad || 0) + '%"></div></div></div>') +
+      '<div class="social-metrics mono">' +
+        '<div class="pf-m"><span>Dev %</span><strong>' + pctTxt(dev) + '</strong></div>' +
+        '<div class="pf-m"><span>Top-10 %</span><strong>' + pctTxt(top10) + '</strong></div>' +
+        '<div class="pf-m"><span>Bundler %</span><strong>' + pctTxt(bund) + '</strong></div>' +
+        '<div class="pf-m"><span>Sniper %</span><strong>' + pctTxt(snip) + '</strong></div>' +
+        '<div class="pf-m"><span>Replies</span><strong>' + (replies != null ? esc(replies) : "—") + '</strong></div>' +
+      '</div>' +
+      (meta.description ? '<div class="social-desc">' + esc(scrub(meta.description)) + '</div>' : '') +
+      '<div class="social-pills">' + (socials.length
+        ? socials.map(x => '<a class="social-pill" href="' + esc(x.url) + '" target="_blank" rel="noopener">' + esc(label[x.type] || x.type || "Link") + ' ↗</a>').join("")
+        : '<span class="muted-tag">No linked X / Telegram / Website</span>') + '</div>' +
+      feed +
+      '<div class="social-launch">' +
+        '<a href="' + esc(pumpUrl) + '" target="_blank" rel="noopener">Live Pump.fun Comments ↗</a>' +
+        '<a class="x-btn" href="' + esc(xUrl) + '" target="_blank" rel="noopener">Live X Discourse ↗</a>' +
+      '</div>';
+    el.dataset.mint = mint;
+  }
+
   // --- Trade Detail Drawer ---
   function openDrawer(kind, id) {
     const bs = state.botState;
@@ -1250,6 +1520,13 @@
       state.dexChartOpen = !state.dexChartOpen;
       renderInspector();
     });
+    document.querySelectorAll("[data-chart-tf]").forEach(btn => {
+      btn.addEventListener("click", () => {
+        state.chartTf = btn.dataset.chartTf;
+        document.querySelectorAll("[data-chart-tf]").forEach(b => b.classList.toggle("active", b === btn));
+        if (state.selectedMint) renderInspector();
+      });
+    });
     $("refresh-btn").addEventListener("click", () => {
       state.tickCountdown = TICK_INTERVAL_SEC;
       fetchBotState(true);
@@ -1274,6 +1551,12 @@
     tickClock();
     setInterval(tickClock, 1000);
     setInterval(() => fetchBotState(false), GIST_INTERVAL_MS);
+    // Refresh the active chart timeframe every 15s.
+    setInterval(() => {
+      if (!state.selectedMint || !state.botState) return;
+      const pair = state.dexPairs.get(state.selectedMint) || null;
+      fetchChartCandles(state.selectedMint, pair, state.chartTf, true);
+    }, CHART_TTL_MS);
   }
 
   bindEvents();
