@@ -291,7 +291,16 @@
     const todayKey = PT_DAY.format(now);
     const weekAgoMs = now.getTime() - 7 * 86400 * 1000;
 
-    const filtered = closed.filter(t => {
+    // Realized P&L comes from every SELL fill (including partial trims on still-open
+    // positions such as Freenet Trim 1), not only fully CLOSED positions.
+    const sells = Array.isArray(bs.recent_executions)
+      ? bs.recent_executions.filter(e => String(e.side || "").toUpperCase() === "SELL")
+      : [];
+    const realizedRows = sells.length
+      ? sells.map(e => ({ realized_pnl_usd: e.realized_pnl_usd, exit_time: e.timestamp }))
+      : closed;
+
+    const filtered = realizedRows.filter(t => {
       if (state.perfTf === "all") return true;
       const iso = t.exit_time || t.entry_time;
       if (!iso) return false;
@@ -319,7 +328,11 @@
     }
 
     const liveUnreal = computeLiveUnrealized();
-    const netTotal = netRealized + (state.perfTf === "all" || state.perfTf === "today" ? liveUnreal : 0);
+    let netTotal = netRealized + (state.perfTf === "all" || state.perfTf === "today" ? liveUnreal : 0);
+    if (state.perfTf === "all") {
+      // All-time Net P&L is defined as Account Equity - Start Bankroll so the two cards always reconcile.
+      netTotal = computeAccountEquity().equity - (num(bs.bankroll_usd) || 400);
+    }
     const bankroll = num(bs.bankroll_usd) || 400;
     const retPct = bankroll > 0 ? (netTotal / bankroll) * 100 : 0;
     const totalCount = wins + be + losses;
@@ -342,29 +355,66 @@
     $("perf-dd").textContent = maxDd.toFixed(1) + "%";
   }
 
+  // Remaining cost basis of an open position after partial trims (never the initial clip).
+  function positionCostBasis(p) {
+    const rem = num(p.remaining_usd_cost_basis);
+    if (rem != null && rem > 0) return rem;
+    const cb = num(p.cost_basis_usd);
+    if (cb != null && cb > 0) return cb;
+    if (String(p.status || "OPEN").toUpperCase() === "OPEN") return num(p.initial_usd) || 0;
+    return cb != null ? cb : 0;
+  }
+
+  function positionMarketValue(p) {
+    const px = getLivePrice(p.mint, p.current_price_usd);
+    const tokens = num(p.tokens_held) || 0;
+    if (px != null && px > 0 && tokens > 0) return px * tokens;
+    return positionCostBasis(p) + (num(p.unrealized_pnl_usd) || 0);
+  }
+
   function computeLiveUnrealized() {
     const bs = state.botState;
     if (!bs) return 0;
     let total = 0;
     for (const p of (bs.open_positions || [])) {
-      const px = getLivePrice(p.mint, p.current_price_usd);
-      const tokens = num(p.tokens_held) || 0;
-      const cost = num(p.cost_basis_usd) || 0;
-      if (px != null && tokens > 0) total += (px * tokens - cost);
-      else total += (num(p.unrealized_pnl_usd) || 0);
+      total += positionMarketValue(p) - positionCostBasis(p);
     }
     return total;
+  }
+
+  // Equity = cash + recoverable rent locked + live market value of open positions.
+  function computeAccountEquity() {
+    const bs = state.botState || {};
+    const cash = num(bs.cash_usd) || 0;
+    const rentLocked = num(bs.rent_locked_usd) || 0;
+    const open = Array.isArray(bs.open_positions) ? bs.open_positions : null;
+    let deployed;
+    let openValue;
+    if (open) {
+      deployed = 0;
+      openValue = 0;
+      for (const p of open) {
+        deployed += positionCostBasis(p);
+        openValue += positionMarketValue(p);
+      }
+    } else {
+      deployed = num(bs.deployed_usd) || 0;
+      openValue = deployed + (num(bs.unrealized_pnl_usd) || 0);
+    }
+    const unreal = openValue - deployed;
+    return { cash, rentLocked, deployed, openValue, unreal, equity: cash + rentLocked + openValue };
   }
 
   // --- Render: Account & Playbook Card ---
   function renderAccountCard() {
     const bs = state.botState;
     if (!bs) return;
-    const cash = num(bs.cash_usd) || 0;
-    const deployed = num(bs.deployed_usd) || 0;
+    const acct = computeAccountEquity();
+    const cash = acct.cash;
+    const deployed = acct.deployed;
     const start = num(bs.bankroll_usd) || 400;
-    const unreal = computeLiveUnrealized();
-    const equity = cash + deployed + unreal;
+    const unreal = acct.unreal;
+    const equity = acct.equity;
     const openCnt = (bs.open_positions || []).length;
 
     $("acct-open-badge").textContent = openCnt + " / " + MAX_OPEN + " OPEN";
@@ -439,7 +489,7 @@
       const ms = tr.exit_time ? new Date(tr.exit_time).getTime() : nowMs;
       if (ms >= cutoff) pts.push({ t: ms, y: running });
     }
-    const liveEq = (num(bs.cash_usd) || 0) + (num(bs.deployed_usd) || 0) + computeLiveUnrealized();
+    const liveEq = computeAccountEquity().equity;
     pts.push({ t: nowMs, y: liveEq });
 
     const W = 320, H = 148, padL = 44, padR = 12, padT = 14, padB = 22;
