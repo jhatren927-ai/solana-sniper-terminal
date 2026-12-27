@@ -924,11 +924,23 @@
 
   function chartKey(pairAddress, tf) { return pairAddress + "|" + tf; }
 
+  function aggregateToHour(rows15) {
+    const buckets = new Map();
+    const sorted = rows15.filter(c => Array.isArray(c) && c.length >= 6).map(c => c.map(Number)).sort((a, b) => a[0] - b[0]);
+    for (const c of sorted) {
+      const h = Math.floor(c[0] / 3600) * 3600;
+      const b = buckets.get(h);
+      if (!b) buckets.set(h, [h, c[1], c[2], c[3], c[4], c[5]]);
+      else { b[2] = Math.max(b[2], c[2]); b[3] = Math.min(b[3], c[3]); b[4] = c[4]; b[5] += c[5]; }
+    }
+    return Array.from(buckets.values());
+  }
+
   let geckoChain = Promise.resolve();
   let geckoLastAt = 0;
   function geckoFetch(url) {
     const run = geckoChain.then(async () => {
-      for (let attempt = 0; attempt < 3; attempt++) {
+      for (let attempt = 0; attempt < 2; attempt++) {
         const wait = geckoLastAt + 350 - Date.now();
         if (wait > 0) await new Promise(r => setTimeout(r, wait));
         geckoLastAt = Date.now();
@@ -960,13 +972,25 @@
       const url = "https://api.geckoterminal.com/api/v2/networks/solana/pools/" + encodeURIComponent(pairAddress) +
         "/ohlcv/" + CHART_TF[tf] + "&limit=40&currency=usd";
       // Serialize GeckoTerminal calls (~350ms apart) so bursts don't trip rate limits.
-      const resp = await geckoFetch(url);
-      if (!resp || !resp.ok) {
-        if (!(cached && cached.status === "ok")) state.candleFetchCache.set(key, { status: "empty", at: Date.now() - CHART_TTL_MS + 5000 });
-      } else {
+      let resp = await geckoFetch(url);
+      let rows = null;
+      if (resp && resp.ok) {
         const j = await resp.json();
         const list = (((j || {}).data || {}).attributes || {}).ohlcv_list;
-        const rows = Array.isArray(list) ? list.slice() : [];
+        rows = Array.isArray(list) ? list.slice() : [];
+      } else if (tf === "1h") {
+        // GeckoTerminal's hourly endpoint is occasionally rate-limited (429); build real 1h bars from 15m bars.
+        const r15 = await geckoFetch("https://api.geckoterminal.com/api/v2/networks/solana/pools/" + encodeURIComponent(pairAddress) +
+          "/ohlcv/minute?aggregate=15&limit=160&currency=usd");
+        if (r15 && r15.ok) {
+          const j15 = await r15.json();
+          const l15 = (((j15 || {}).data || {}).attributes || {}).ohlcv_list;
+          if (Array.isArray(l15)) rows = aggregateToHour(l15);
+        }
+      }
+      if (!rows) {
+        if (!(cached && cached.status === "ok")) state.candleFetchCache.set(key, { status: "empty", at: Date.now() - CHART_TTL_MS + 5000 });
+      } else {
         rows.sort((a, b) => Number(a[0]) - Number(b[0]));
         const cleaned = [];
         for (const c of rows.slice(-40)) {
