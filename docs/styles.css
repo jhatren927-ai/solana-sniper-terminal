@@ -219,7 +219,7 @@ th.sortable { cursor: pointer; }
   .topbar { flex-wrap: wrap; }
   .brand { width: 100%; border-bottom: 1px solid var(--line); padding: 6px 10px; }
   .source-pill { margin-left: auto; }
-  .stats { order: 3; flex-basis: 100%; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); border-top: 1px solid var(--line); overflow: visible; }
+  .stats { order: 3; flex-basis: 100%; display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); border-top: 1px solid var(--line); overflow: visible; }
   .stats .stat { grid-column: span 2; }
   .stats .stat:nth-child(1), .stats .stat:nth-child(2) { grid-column: span 3; }
   .stats .stat:nth-child(4n) { border-right: 1px solid var(--line); }
