@@ -197,6 +197,7 @@
         if (px != null) state.prevPrices.set(m, px);
         state.dexPairs.set(m, p);
       }
+      renderPerformance(); // keep all-time Net P&L in lockstep with live equity on every price tick
       renderAccountCard();
       renderTrades();
       renderFeed();
