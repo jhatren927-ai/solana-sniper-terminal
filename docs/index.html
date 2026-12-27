@@ -11,7 +11,7 @@
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" type="image/svg+xml" href="./icon.svg" />
   <link rel="apple-touch-icon" href="./apple-touch-icon.png" />
-  <link rel="stylesheet" href="./styles.css?v=20261226g" />
+  <link rel="stylesheet" href="./styles.css?v=20261226h" />
 </head>
 <body>
   <!-- 1. COMPACT TOP BAR -->
@@ -21,6 +21,7 @@
       <span class="brand-name">Solana Sniper</span>
       <span class="mode" id="mode-badge">Paper</span>
       <span class="mode approval-pill" id="approval-pill" hidden>Approval Mode: ON</span>
+      <span class="mode source-pill" id="source-pill">Pump.fun + DexScreener + Helius</span>
     </div>
     <dl class="stats">
       <div class="stat"><dt>Equity</dt><dd class="num" id="kpi-equity">--</dd></div>
@@ -150,7 +151,7 @@
         <div class="tabs" role="tablist">
           <button class="tab active" role="tab" data-tab="scanner" aria-selected="true">Clean Radar <span class="count num" id="scanner-count">0</span></button>
           <button class="tab" role="tab" data-tab="review" aria-selected="false">Review Queue (Ask Justin) <span class="count num" id="review-count">0</span></button>
-          <button class="tab" role="tab" data-tab="skips" aria-selected="false">Filtered / Skips <span class="count num" id="skips-count">0</span></button>
+          <button class="tab" role="tab" data-tab="skips" aria-selected="false">Skipped Setups <span class="count num" id="skips-count">0</span></button>
         </div>
       </div>
 
@@ -193,17 +194,11 @@
       </div>
 
       <div class="tab-body" id="tab-skips" role="tabpanel" hidden>
-        <div class="skip-filters pills" role="tablist" aria-label="Skip category">
-          <button class="pill active" data-skipfilter="FILTERED" aria-selected="true">Filtered <span class="count num" id="skip-filtered-count">0</span></button>
-          <button class="pill" data-skipfilter="SCAM / BOT" aria-selected="false">Scam / Bot <span class="count num" id="skip-scam-count">0</span></button>
-          <button class="pill" data-skipfilter="ALL" aria-selected="false">All <span class="count num" id="skip-all-count">0</span></button>
-        </div>
         <div class="table-wrap">
           <table class="tbl">
             <thead>
               <tr>
                 <th>Coin</th>
-                <th>Category</th>
                 <th>Skip Reason</th>
                 <th class="num">Market Cap</th>
                 <th class="num">5m Vol</th>
@@ -220,6 +215,6 @@
   </main>
 
   <div id="toast" class="toast" hidden></div>
-  <script src="./app.js?v=20261226g"></script>
+  <script src="./app.js?v=20261226h"></script>
 </body>
 </html>

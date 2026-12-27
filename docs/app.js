@@ -1,6 +1,6 @@
 // Solana Sniper — Live Trading Desk (decluttered)
-// Gist state sync (12s) + Jupiter v3 live prices for open positions (5s)
-// + DexScreener live pair data (5m change, volume, txn counts) for honest flow display.
+// Gist state sync (12s) + DexScreener live pair data (highest-liquidity pair: price,
+// 5m change, volume, txn counts). Data sources: Pump.fun + DexScreener + Helius only.
 
 (function () {
   "use strict";
@@ -10,9 +10,7 @@
   const GIST_FILE = "live-state.json";
   const GIST_API_URL = "https://api.github.com/gists/" + GIST_ID;
   const GIST_RAW_URL = "https://gist.githubusercontent.com/" + GIST_OWNER + "/" + GIST_ID + "/raw/" + GIST_FILE;
-  const DEX_BATCH_URL = "https://api.dexscreener.com/tokens/v1/solana/";
-  const JUP_PRICE_URL = "https://lite-api.jup.ag/price/v3?ids=";
-  const RUGCHECK_URL = "https://api.rugcheck.xyz/v1/tokens/";
+  const DEX_TOKENS_URL = "https://api.dexscreener.com/latest/dex/tokens/";
   const BASE58_RE = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
   const STALE_SCAN_MS = 20 * 60 * 1000;
 
@@ -69,9 +67,7 @@
     tab: "scanner",
     ledger: "closed",
     skipFilter: "FILTERED",
-    jupPrices: new Map(),   // mint -> { priceUsd, ts }
     dexPairs: new Map(),    // mint -> live DexScreener pair snapshot
-    holders: new Map(),     // mint -> holder summary
     manualMints: [],
   };
 
@@ -182,7 +178,6 @@
     }
     renderAll();
     refreshMarketData();
-    if (state.selectedMint) loadHolders(state.selectedMint);
   }
 
   function watchlist() {
@@ -191,25 +186,33 @@
   }
   function skipsList() {
     const bs = state.botState || {};
-    if (Array.isArray(bs.recent_skips)) return bs.recent_skips.filter((r) => r && r.mint);
-    // Older payloads: fall back to skipped rows inside the watchlist.
-    return watchlist().filter(isSkip);
+    const rows = Array.isArray(bs.recent_skips) ? bs.recent_skips.filter((r) => r && r.mint) : watchlist().filter(isSkip);
+    // Only legit coins skipped for timing / flow / setup reasons; garbage is never shown.
+    return rows.filter((r) => !isScamRow(r));
   }
   function pendingApprovals() {
     const rows = state.botState && state.botState.pending_approvals;
     return Array.isArray(rows) ? rows.filter((r) => r && (r.mint || r.symbol)) : [];
   }
-  // Client-side safety net mirroring the backend Clean Radar scam exclusion.
-  const SCAM_RULES = ["duplicate_symbol_clone", "ticker_clone", "dead_no_social_coin", "bump_bot_fake_flow", "wash_dominated", "rug_flag", "honeypot", "serial_rugger_deployer"];
+  // Client-side safety net mirroring the backend garbage exclusion.
+  // Obvious garbage is hidden from every view (Clean Radar, Skips, Review Queue).
+  const TRASH_RULES = ["duplicate_symbol_clone", "ticker_clone", "dead_no_social_coin", "bump_bot", "wash_dominated",
+    "rug", "honeypot", "serial_rugger", "serial_factory", "zero_5m_volume", "dead_liquidity", "mayhem_micro_liquidity",
+    "micro_liquidity_pool", "no_pair", "no_active_market", "single_whale_dump", "largest_non_pool_holder",
+    "cluster_dump_impact", "bundled_sybil", "insider_funded_cluster", "insider_cluster", "block0_sniper",
+    "shared_funder_links", "holders_concentrated", "mint_authority", "freeze_authority"];
   function isScamRow(r) {
     if (!r) return false;
     if (r.bump_bot_flag === true) return true;
     const syb = num(r.sybil_equal_balance_pct);
     if (syb != null && syb >= 50) return true;
+    const largest = num(r.largest_non_pool_holder_pct);
+    if (largest != null && largest >= 20) return true;
+    const top10 = num(r.top10_pct);
+    if (top10 != null && top10 >= 50) return true;
+    if (String(r.distribution_status || "") === "bundled_cluster_risk") return true;
     const rules = Array.isArray(r.failed_rules) ? r.failed_rules.map((x) => String(x).toLowerCase()) : [];
-    if (rules.some((x) => SCAM_RULES.some((k) => x.includes(k)))) return true;
-    const mc = num(r.mcap_usd);
-    if (mc != null && mc > 5000000) return true;
+    if (rules.some((x) => TRASH_RULES.some((k) => x.includes(k)))) return true;
     const vol = num(r.volume_5m_usd);
     if (vol != null && vol <= 0) return true;
     const liq = num(r.liquidity_usd);
@@ -222,37 +225,20 @@
   }
 
   // ---------- live market data ----------
-  async function fetchJupiterPrices() {
-    const mints = new Set(openPositions().map((p) => p.mint).filter(Boolean));
-    if (state.selectedMint) mints.add(state.selectedMint);
-    if (!mints.size) return;
-    try {
-      const res = await fetch(JUP_PRICE_URL + Array.from(mints).slice(0, 50).join(","), { cache: "no-store" });
-      if (!res.ok) return;
-      const data = await res.json();
-      const now = Date.now();
-      for (const [mint, v] of Object.entries(data || {})) {
-        const px = v && num(v.usdPrice);
-        if (px && px > 0) state.jupPrices.set(mint, { priceUsd: px, ts: now });
-      }
-      renderTopBar();
-      renderPositions();
-      renderSide();
-    } catch (_e) {}
-  }
-
   async function fetchDexPairs(mints) {
     const list = Array.from(new Set(mints.filter(Boolean))).slice(0, 30);
     if (!list.length) return;
     try {
-      const res = await fetch(DEX_BATCH_URL + list.join(","), { cache: "no-store" });
+      const res = await fetch(DEX_TOKENS_URL + list.join(","), { cache: "no-store" });
       if (!res.ok) return;
-      const pairs = await res.json();
-      if (!Array.isArray(pairs)) return;
+      const payload = await res.json();
+      const pairs = Array.isArray(payload) ? payload : (payload && Array.isArray(payload.pairs) ? payload.pairs : []);
       const best = new Map();
       for (const p of pairs) {
-        const m = p && p.baseToken && p.baseToken.address;
-        if (!m) continue;
+        if (!p || (p.chainId && p.chainId !== "solana")) continue;
+        const m = p.baseToken && p.baseToken.address;
+        if (!m || !list.includes(m)) continue;
+        // Highest-liquidity Solana pair wins, so a live PumpSwap pool beats a dead Pump.fun pair.
         const liq = num(p.liquidity && p.liquidity.usd) || 0;
         if (!best.has(m) || liq > best.get(m).liq) best.set(m, { p, liq });
       }
@@ -289,45 +275,6 @@
     renderSkips();
     renderSide();
     renderPicker();
-  }
-
-  async function loadHolders(mint) {
-    if (!mint || state.holders.has(mint)) return;
-    state.holders.set(mint, { loading: true });
-    try {
-      const res = await fetch(RUGCHECK_URL + mint + "/report", { cache: "no-store" });
-      if (!res.ok) { state.holders.set(mint, { error: true }); }
-      else state.holders.set(mint, summarizeHolders(await res.json()));
-    } catch (_e) {
-      state.holders.set(mint, { error: true });
-    }
-    if (state.selectedMint === mint) renderSide();
-  }
-
-  function summarizeHolders(d) {
-    const known = d.knownAccounts || {};
-    const markets = new Set();
-    for (const mk of d.markets || []) {
-      if (mk && mk.pubkey) markets.add(mk.pubkey);
-      for (const k of ["liquidityA", "liquidityB"]) if (mk && mk[k]) markets.add(mk[k]);
-    }
-    const isPool = (h) => {
-      for (const a of [h.address, h.owner]) {
-        if (!a) continue;
-        if (markets.has(a)) return true;
-        const k = known[a];
-        if (k && /AMM|LOCKER|POOL/i.test(String(k.type || "") + " " + String(k.name || ""))) return true;
-      }
-      return false;
-    };
-    const holders = Array.isArray(d.topHolders) ? d.topHolders : [];
-    const nonPool = holders.filter((h) => !isPool(h));
-    const top10 = nonPool.slice(0, 10);
-    return {
-      top10Pct: top10.length ? top10.reduce((s, h) => s + (num(h.pct) || 0), 0) : null,
-      largestPct: top10.length ? num(top10[0].pct) : null,
-      holders: d.totalHolders != null ? num(d.totalHolders) : null,
-    };
   }
 
   // ---------- honest 5m flow ----------
@@ -397,8 +344,6 @@
 
   // ---------- top bar ----------
   function livePositionPrice(p) {
-    const j = state.jupPrices.get(p.mint);
-    if (j && Date.now() - j.ts < 60000) return j.priceUsd;
     const d = state.dexPairs.get(p.mint);
     if (d && d.priceUsd > 0 && Date.now() - d.ts < 60000) return d.priceUsd;
     return num(p.current_price_usd) || num(p.entry_price_usd) || 0;
@@ -444,6 +389,8 @@
     $("mode-badge").textContent = bs.mode === "LIVE" ? "Live" : "Paper";
     const ap = $("approval-pill");
     if (ap) ap.hidden = bs.require_user_approval !== true;
+    const sp = $("source-pill");
+    if (sp) sp.textContent = bs.data_sources || "Pump.fun + DexScreener + Helius";
     const wr = $("kpi-winrate");
     if (wr) {
       const wins = num(bs.wins) || 0;
@@ -574,29 +521,13 @@
     }).join("");
   }
 
-  function skipCategory(r) {
-    if (r.skip_category) return r.skip_category;
-    return isScamRow(r) ? "SCAM / BOT" : "FILTERED";
-  }
-
   function renderSkips() {
     const tbody = $("skips-tbody");
     if (!tbody || !state.botState) return;
-    const all = skipsList().slice().sort((a, b) => seenMs(b) - seenMs(a));
-    const filtered = all.filter((r) => skipCategory(r) === "FILTERED");
-    const scam = all.filter((r) => skipCategory(r) === "SCAM / BOT");
-    $("skips-count").textContent = String(all.length);
-    $("skip-filtered-count").textContent = String(filtered.length);
-    $("skip-scam-count").textContent = String(scam.length);
-    $("skip-all-count").textContent = String(all.length);
-    document.querySelectorAll("[data-skipfilter]").forEach((b) => {
-      const on = b.dataset.skipfilter === state.skipFilter;
-      b.classList.toggle("active", on);
-      b.setAttribute("aria-selected", on ? "true" : "false");
-    });
-    const rows = state.skipFilter === "ALL" ? all : state.skipFilter === "SCAM / BOT" ? scam : filtered;
+    const rows = skipsList().slice().sort((a, b) => seenMs(b) - seenMs(a));
+    $("skips-count").textContent = String(rows.length);
     if (!rows.length) {
-      tbody.innerHTML = '<tr><td colspan="8" class="empty">' + (state.skipFilter === "FILTERED" ? "No filtered coins right now." : "No skips in this view.") + "</td></tr>";
+      tbody.innerHTML = '<tr><td colspan="7" class="empty">No skipped setups worth a look right now.</td></tr>';
       return;
     }
     tbody.innerHTML = rows.map((r) => {
@@ -605,7 +536,6 @@
       const reasons = Array.isArray(r.failed_rules) && r.failed_rules.length ? r.failed_rules.map(ruleLabel).join(" · ") : "Skipped";
       return '<tr class="clickable ' + (r.mint === state.selectedMint ? "selected" : "") + '" data-mint="' + esc(r.mint) + '">' +
         '<td><span class="coin">' + esc(r.symbol || shortMint(r.mint)) + '</span><span class="coin-sub">' + esc(shortMint(r.mint)) + "</span></td>" +
-        '<td><span class="cat-badge ' + (cat === "SCAM / BOT" ? "cat-scam" : "cat-filtered") + '">' + esc(cat === "SCAM / BOT" ? "Scam / Bot" : "Filtered") + "</span></td>" +
         '<td class="reason">' + esc(reasons) + "</td>" +
         '<td class="num">' + fmtUsd(a.mcap) + "</td>" +
         '<td class="num">' + fmtUsd(a.vol) + "</td>" +
@@ -739,7 +669,7 @@
   function renderReview() {
     const tbody = $("review-tbody");
     if (!tbody || !state.botState) return;
-    const rows = Array.isArray(state.botState.review_queue) ? state.botState.review_queue.filter((r) => r && r.mint) : [];
+    const rows = Array.isArray(state.botState.review_queue) ? state.botState.review_queue.filter((r) => r && r.mint && !isScamRow(r)) : [];
     $("review-count").textContent = String(rows.length);
     if (!rows.length) {
       tbody.innerHTML = '<tr><td colspan="7" class="empty">No borderline setups waiting for your call right now.</td></tr>';
@@ -815,7 +745,7 @@
     else if (scan.thesis_summary) lines.push("<div><strong>Thesis:</strong> " + esc(clean(scan.thesis_summary)) + "</div>");
     const dec = String(scan.decision || "").toUpperCase();
     if (dec) {
-      const cat = scan.skip_category ? " · " + scan.skip_category : "";
+      const cat = "";
       lines.push("<div><strong>Bot decision:</strong> " + esc(dec.replace(/_/g, " ") + cat) + "</div>");
     }
     if (Array.isArray(scan.failed_rules) && scan.failed_rules.length) {
@@ -840,13 +770,12 @@
     const pend = pendingApprovals().find((r) => r.mint === mint);
     const row = Object.assign({ mint }, scan);
     const d = state.dexPairs.get(mint);
-    const j = state.jupPrices.get(mint);
-    const price = (j && j.priceUsd) || (d && d.priceUsd) || null;
+    const price = (d && d.priceUsd) || num(scan.price_usd) || null;
     const a = activity(row);
-    const h = state.holders.get(mint);
-    const top10 = h && h.top10Pct != null ? h.top10Pct : null;
-    const largest = h && h.largestPct != null ? h.largestPct : null;
-    const holderNote = h && h.loading ? "Loading…" : h && h.error ? "Unavailable" : null;
+    // Holder distribution comes from the bot's Helius holder checks (live-state.json).
+    const top10 = num(scan.top10_pct);
+    const largest = num(scan.largest_non_pool_holder_pct);
+    const holderNote = null;
     const pct = (v) => (v == null ? (holderNote || "--") : v.toFixed(1) + "%");
     const distLabel = scan.distribution_label ? clean(String(scan.distribution_label).replace(/_/g, " ")) : "";
     const age = d && d.pairCreatedAt ? Math.max(0, (Date.now() - d.pairCreatedAt) / 60000) : null;
@@ -867,7 +796,6 @@
         '<div class="kv num">' +
           "<span>Top 10 holders</span><strong>" + pct(top10) + "</strong>" +
           "<span>Largest holder (excl. pool)</span><strong>" + pct(largest) + "</strong>" +
-          (h && h.holders != null ? "<span>Holders</span><strong>" + fmtInt(h.holders) + "</strong>" : "") +
           (distLabel ? "<span>Bot check</span><strong>" + esc(distLabel) + "</strong>" : "") +
         "</div></div>" +
       '<div class="side-sec"><h4><span>Pump.fun</span><a href="https://pump.fun/coin/' + esc(mint) + '" target="_blank" rel="noopener">Open ↗</a></h4>' +
@@ -889,9 +817,7 @@
     renderClosed();
     renderExecutions();
     renderApprovals();
-    loadHolders(mint);
     if (!state.dexPairs.has(mint)) fetchDexPairs([mint]).then(() => { renderSide(); renderPicker(); $("insp-symbol").textContent = symbolFor(mint); });
-    fetchJupiterPrices();
   }
 
   function renderAll() {
@@ -918,10 +844,6 @@
 
   function bind() {
     document.querySelectorAll(".tab").forEach((b) => b.addEventListener("click", () => setTab(b.dataset.tab)));
-    document.querySelectorAll("[data-skipfilter]").forEach((b) => b.addEventListener("click", () => {
-      state.skipFilter = b.dataset.skipfilter;
-      renderSkips();
-    }));
     document.querySelectorAll(".pill[data-ledger]").forEach((b) => b.addEventListener("click", () => setLedger(b.dataset.ledger)));
     document.addEventListener("click", (e) => {
       const el = e.target.closest("[data-mint]");
@@ -949,14 +871,11 @@
   async function boot() {
     bind();
     await fetchBotState();
-    await fetchJupiterPrices();
     setInterval(fetchBotState, 12000);
-    setInterval(fetchJupiterPrices, 5000);
     setInterval(refreshMarketData, 20000);
     setInterval(() => {
       renderTopBar();
-      if (state.selectedMint) loadHolders(state.selectedMint);
-    }, 15000);
+      }, 15000);
   }
 
   boot();

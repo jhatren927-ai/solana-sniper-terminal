@@ -228,3 +228,5 @@ button { font: inherit; color: inherit; }
 .cat-filtered { color: #9cc4ff; border-color: rgba(90, 162, 255, 0.45); background: rgba(90, 162, 255, 0.1); }
 .reason-block { display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; line-height: 1.4; padding: 8px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
 .reason-block strong { color: var(--muted); font-weight: 600; }
+
+.source-pill { border-color: #3b82f6; color: #93c5fd; background: rgba(59, 130, 246, 0.12); white-space: nowrap; }
