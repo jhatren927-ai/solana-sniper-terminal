@@ -38,6 +38,7 @@
     decFilter: "all",
     dexChartOpen: false,
     dexPairs: new Map(),
+    candleFetchCache: new Map(),
     prevPrices: new Map(),
     flashMap: new Map(), // mint -> "up" | "down"
     tickCountdown: TICK_INTERVAL_SEC,
@@ -809,8 +810,8 @@
     }).join("");
     $("insp-gate-summary").textContent = passCnt + " / 8 PASS";
 
-    // Native 1m Candle + VWAP SVG Chart
-    renderCandleChart(candlesObj, mint);
+    // Native 1m Candle + VWAP SVG Chart (on-demand GeckoTerminal fetch when cache is empty)
+    renderCandleChart(candlesObj, mint, pair);
 
     // DexScreener collapsible toggle
     const dexWrap = $("dex-iframe-wrap");
@@ -834,16 +835,122 @@
     renderFlowAndMtf(pair, dec, rad);
   }
 
-  function renderCandleChart(candlesObj, mint) {
+  function computeVwap(candles) {
+    let pv = 0, vv = 0;
+    for (const c of candles) {
+      if (!Array.isArray(c) || c.length < 6) continue;
+      const h = num(c[2]), l = num(c[3]), cl = num(c[4]), v = num(c[5]);
+      if (h == null || l == null || cl == null || v == null || v <= 0) continue;
+      pv += ((h + l + cl) / 3) * v;
+      vv += v;
+    }
+    return vv > 0 ? pv / vv : null;
+  }
+
+  function dexChartButton(mint) {
+    return '<a class="ext-link" style="display:inline-block;margin-top:10px;padding:8px 12px;border:1px solid #38bdf8;border-radius:8px;color:#e0f2fe;font-weight:600;" href="https://dexscreener.com/solana/' + esc(mint) + '" target="_blank" rel="noopener">Open Live DexScreener Chart</a>';
+  }
+
+  function showPreGraduationNote(mint) {
     const wrap = $("candle-chart-wrap");
     const hud = $("candle-hud");
-    const candles = candlesObj && Array.isArray(candlesObj.candles) ? candlesObj.candles : [];
-    const vwap = candlesObj ? num(candlesObj.vwap) : null;
+    hud.textContent = "No GeckoTerminal 1m candles";
+    wrap.innerHTML = '<div style="padding:18px;text-align:center;color:#94a3b8;font-size:12px;">Pre-graduation pool — not indexed on GeckoTerminal yet<br/>' + dexChartButton(mint) + '</div>';
+  }
+
+  async function resolvePairAddress(mint, pair) {
+    if (pair && pair.pairAddress) return pair.pairAddress;
+    const cached = state.dexPairs.get(mint);
+    if (cached && cached.pairAddress) return cached.pairAddress;
+    try {
+      const resp = await fetch(DEX_TOKENS_URL + encodeURIComponent(mint), { cache: "no-store" });
+      if (!resp.ok) return null;
+      const j = await resp.json();
+      const pairs = Array.isArray(j && j.pairs) ? j.pairs : [];
+      let best = null;
+      for (const p of pairs) {
+        if (!p || p.chainId !== "solana" || !p.baseToken || p.baseToken.address !== mint) continue;
+        const liq = num(p.liquidity && p.liquidity.usd) || 0;
+        if (!best || liq > (num(best.liquidity && best.liquidity.usd) || 0)) best = p;
+      }
+      if (best) {
+        state.dexPairs.set(mint, best);
+        return best.pairAddress || null;
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  async function fetchOnDemandCandles(mint, pair) {
+    const pairAddress = await resolvePairAddress(mint, pair);
+    if (!pairAddress) {
+      state.candleFetchCache.set("mint:" + mint, { status: "empty" });
+      if (state.selectedMint === mint) showPreGraduationNote(mint);
+      return;
+    }
+    const cached = state.candleFetchCache.get(pairAddress);
+    if (cached && cached.status === "ok") {
+      if (state.selectedMint === mint) renderCandleChart(cached, mint, pair);
+      return;
+    }
+    if (cached && (cached.status === "empty" || cached.status === "loading")) {
+      if (cached.status === "empty" && state.selectedMint === mint) showPreGraduationNote(mint);
+      return;
+    }
+    state.candleFetchCache.set(pairAddress, { status: "loading" });
+    try {
+      const url = "https://api.geckoterminal.com/api/v2/networks/solana/pools/" + encodeURIComponent(pairAddress) + "/ohlcv/minute?aggregate=1&limit=30";
+      const resp = await fetch(url, { cache: "no-store" });
+      if (!resp.ok) {
+        state.candleFetchCache.set(pairAddress, { status: "empty" });
+        if (state.selectedMint === mint) showPreGraduationNote(mint);
+        return;
+      }
+      const j = await resp.json();
+      const list = (((j || {}).data || {}).attributes || {}).ohlcv_list;
+      const rows = Array.isArray(list) ? list.slice() : [];
+      rows.sort((a, b) => Number(a[0]) - Number(b[0]));
+      const cleaned = [];
+      for (const c of rows.slice(-30)) {
+        if (!Array.isArray(c) || c.length < 6) continue;
+        cleaned.push([Number(c[0]), Number(c[1]), Number(c[2]), Number(c[3]), Number(c[4]), Number(c[5])]);
+      }
+      if (cleaned.length < 3) {
+        state.candleFetchCache.set(pairAddress, { status: "empty" });
+        if (state.selectedMint === mint) showPreGraduationNote(mint);
+        return;
+      }
+      const obj = { status: "ok", candles: cleaned, vwap: computeVwap(cleaned) };
+      state.candleFetchCache.set(pairAddress, obj);
+      if (state.selectedMint === mint) renderCandleChart(obj, mint, pair);
+    } catch (_) {
+      state.candleFetchCache.set(pairAddress, { status: "empty" });
+      if (state.selectedMint === mint) showPreGraduationNote(mint);
+    }
+  }
+
+  function renderCandleChart(candlesObj, mint, pair) {
+    const wrap = $("candle-chart-wrap");
+    const hud = $("candle-hud");
+    let candles = candlesObj && Array.isArray(candlesObj.candles) ? candlesObj.candles : [];
+    let vwap = candlesObj ? num(candlesObj.vwap) : null;
 
     if (candles.length < 3) {
-      hud.textContent = "No 1m candles cached";
-      wrap.innerHTML = '<div style="padding:18px;text-align:center;color:#94a3b8;font-size:12px;">No verified 1-minute GeckoTerminal candles for this coin yet.<br/><span style="color:#64748b;font-size:11px;">Bot strictly skips auto-entry without real 1m chart structure.</span></div>';
-      return;
+      const pairAddress = (pair && pair.pairAddress) || ((state.dexPairs.get(mint) || {}).pairAddress) || null;
+      const cached = pairAddress ? state.candleFetchCache.get(pairAddress) : state.candleFetchCache.get("mint:" + mint);
+      if (cached && cached.status === "ok" && Array.isArray(cached.candles) && cached.candles.length >= 3) {
+        candles = cached.candles;
+        vwap = num(cached.vwap);
+        candlesObj = cached;
+      } else if (cached && cached.status === "empty") {
+        showPreGraduationNote(mint);
+        return;
+      } else {
+        hud.textContent = "Loading 1m candles...";
+        wrap.innerHTML = '<div style="padding:18px;text-align:center;color:#94a3b8;font-size:12px;">Loading 1m candles...</div>';
+        if (!cached || cached.status !== "loading") fetchOnDemandCandles(mint, pair);
+        return;
+      }
     }
 
     const W = 520, H = 206, padL = 8, padR = 58, padT = 14, padB = 34;
