@@ -12,7 +12,7 @@
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" type="image/svg+xml" href="./icon.svg" />
   <link rel="apple-touch-icon" href="./apple-touch-icon.png" />
-  <link rel="stylesheet" href="./styles.css?v=20261226j" />
+  <link rel="stylesheet" href="./styles.css?v=20261226k" />
 </head>
 <body>
   <!-- TOP: brand + compact performance & analytics strip -->
@@ -70,6 +70,7 @@
             </form>
           </div>
           <div class="insp-metrics num" id="insp-metrics"><span class="muted">Select a coin from your positions or the radar.</span></div>
+          <div class="insp-safety" id="insp-safety" hidden aria-label="Safety badges, token age, and Pump.fun graduation"></div>
           <div class="insp-notes" id="insp-notes"></div>
           <div class="chart-box">
             <iframe id="insp-dex-iframe" class="dex-iframe" title="DexScreener live chart" loading="lazy" allow="clipboard-write" hidden></iframe>
@@ -117,6 +118,7 @@
               <button class="tab active" role="tab" data-hist="closed" aria-selected="true">Closed Trades <span class="count num" id="closed-count">0</span></button>
               <button class="tab" role="tab" data-hist="tx" aria-selected="false">TX History <span class="count num" id="tx-count">0</span></button>
               <button class="tab" role="tab" data-hist="skips" aria-selected="false">Skipped Setups <span class="count num" id="skips-count">0</span></button>
+              <button class="tab" role="tab" data-hist="smart" aria-selected="false">Smart Money <span class="count num" id="smart-count">0</span></button>
             </div>
           </div>
 
@@ -177,12 +179,16 @@
               </table>
             </div>
           </div>
+
+          <div class="tab-body" id="hist-smart" role="tabpanel" hidden>
+            <div class="smart-panel" id="smart-panel"><div class="empty empty-line">Loading smart-money feed…</div></div>
+          </div>
         </section>
       </div>
     </div>
   </main>
 
   <div id="toast" class="toast" hidden></div>
-  <script src="./app.js?v=20261226j"></script>
+  <script src="./app.js?v=20261226k"></script>
 </body>
 </html>

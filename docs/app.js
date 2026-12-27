@@ -340,6 +340,7 @@
     renderScanner();
     renderSkips();
     renderInspector();
+    renderSmartMoney();
   }
 
   // ---------- market view of one coin ----------
@@ -558,6 +559,320 @@
     if (sync) sync.textContent = (state.syncError ? "retrying · " : "") + "Bot " + pst(bs.updated_at || new Date(updatedMs).toISOString(), true);
   }
 
+  // ---------- safety badges, token age, Pump.fun graduation ----------
+  // Every value comes from the bot's live-state export or live DexScreener data.
+  // A missing value renders as a muted "—" (or the chip is left out); nothing is guessed.
+  function boolish(v) {
+    if (v === true || v === 1 || v === "1" || v === "true") return true;
+    if (v === false || v === 0 || v === "0" || v === "false") return false;
+    return null;
+  }
+  function tokenSources(mint) {
+    const bs = state.botState || {};
+    const out = [];
+    const push = (r) => { if (r && typeof r === "object" && !out.includes(r)) out.push(r); };
+    push(openPositions().find((p) => p.mint === mint));
+    push(watchlist().find((r) => r.mint === mint));
+    const skips = Array.isArray(bs.recent_skips) ? bs.recent_skips : [];
+    push(skips.find((r) => r && r.mint === mint));
+    if (Array.isArray(bs.review_queue)) push(bs.review_queue.find((r) => r && r.mint === mint));
+    if (Array.isArray(bs.setup_watchlist)) push(bs.setup_watchlist.find((r) => r && r.mint === mint));
+    push(closedTrades().find((p) => p.mint === mint));
+    // Nested safety / holder blocks, if the export groups them.
+    for (const r of out.slice()) {
+      for (const k of ["safety", "holders", "token", "security"]) if (r[k] && typeof r[k] === "object") push(r[k]);
+    }
+    return out;
+  }
+  function pickField(sources, keys) {
+    for (const s of sources) {
+      for (const k of keys) {
+        if (Object.prototype.hasOwnProperty.call(s, k) && s[k] !== undefined && s[k] !== null && s[k] !== "") return s[k];
+      }
+    }
+    return undefined;
+  }
+  function authorityRevoked(sources, kind) {
+    const direct = boolish(pickField(sources, [kind + "_auth_revoked", kind + "_authority_revoked"]));
+    if (direct != null) return direct;
+    const present = boolish(pickField(sources, [kind + "_authority_present", kind + "_authority_enabled", kind + "_auth_present"]));
+    if (present != null) return !present;
+    return null;
+  }
+  function tokenAgeSec(mint, sources) {
+    const d = state.dexPairs.get(mint);
+    if (d && d.pairCreatedAt > 0) return Math.max(0, (Date.now() - d.pairCreatedAt) / 1000);
+    const sec = num(pickField(sources, ["token_age_sec", "age_sec"]));
+    if (sec != null && sec >= 0) return sec;
+    const mins = num(pickField(sources, ["token_age_minutes", "pair_age_minutes", "age_minutes"]));
+    if (mins != null && mins >= 0) return mins * 60;
+    return null;
+  }
+  function fmtAge(sec) {
+    if (sec == null) return null;
+    if (sec < 60) return "<1m";
+    const m = Math.floor(sec / 60);
+    if (m < 60) return m + "m";
+    const h = Math.floor(m / 60);
+    if (h < 24) return h + "h";
+    return Math.floor(h / 24) + "d";
+  }
+  const GRAD_TARGET_USD = 69000;
+  function graduationInfo(mint, sources) {
+    const d = state.dexPairs.get(mint);
+    const dexId = String((d && d.dexId) || pickField(sources, ["dex", "dex_id", "dexId"]) || "").toLowerCase();
+    const isPumpMint = String(mint || "").toLowerCase().endsWith("pump");
+    const explicitGrad = boolish(pickField(sources, ["graduated", "is_graduated", "pumpfun_graduated"]));
+    const pctField = num(pickField(sources, ["graduation_progress_pct", "graduation_pct", "pumpfun_graduation_pct"]));
+    const mcap = d && d.mcapUsd ? d.mcapUsd : num(pickField(sources, ["mcap_usd"]));
+    const ammDex = ["pumpswap", "raydium", "meteora", "meteora-dlmm", "orca"].includes(dexId);
+    if (dexId === "pumpfun") {
+      let pct = pctField;
+      if (pct == null && mcap > 0) pct = (mcap / GRAD_TARGET_USD) * 100;
+      if (pct != null && pct <= 1 && pctField != null && pctField <= 1) pct = pct * 100;
+      return { kind: "pre", pct: pct != null ? Math.max(0, Math.min(100, pct)) : null, mcap: mcap > 0 ? mcap : null };
+    }
+    if (pctField != null && pctField >= 100 && dexId !== "pumpfun") return { kind: "graduated" };
+    if (ammDex && (isPumpMint || explicitGrad === true || dexId === "pumpswap")) return { kind: "graduated" };
+    if (explicitGrad === true) return { kind: "graduated" };
+    if (pctField != null && pctField < 100 && (isPumpMint || !dexId)) {
+      return { kind: "pre", pct: Math.max(0, Math.min(100, pctField)), mcap: mcap > 0 ? mcap : null };
+    }
+    if (!dexId && isPumpMint && pctField != null) {
+      const pct = pctField <= 1 ? pctField * 100 : pctField;
+      return { kind: "pre", pct: Math.max(0, Math.min(100, pct)), mcap: mcap > 0 ? mcap : null };
+    }
+    return null;
+  }
+  function liquidityStatus(mint, sources, grad) {
+    const locked = boolish(pickField(sources, ["lp_locked", "liquidity_locked"]));
+    const lockedPct = num(pickField(sources, ["lp_locked_pct"]));
+    if (locked === true || (lockedPct != null && lockedPct >= 95)) return { label: "LP Locked", cls: "sb-good" };
+    const raw = String(pickField(sources, ["lp_status", "pool_status", "liquidity_label", "liquidity_status"]) || "").toLowerCase();
+    if (raw.includes("lock")) return { label: "LP Locked", cls: "sb-good" };
+    if (raw.includes("graduated")) return { label: "Graduated AMM", cls: "sb-info" };
+    if (raw.includes("pump")) return { label: "Pump.fun Pool", cls: "sb-info" };
+    if (grad && grad.kind === "pre") return { label: "Pump.fun Pool", cls: "sb-info" };
+    if (grad && grad.kind === "graduated") return { label: "Graduated AMM", cls: "sb-info" };
+    const d = state.dexPairs.get(mint);
+    const dexId = String((d && d.dexId) || "").toLowerCase();
+    if (["raydium", "meteora", "meteora-dlmm", "orca", "pumpswap"].includes(dexId)) return { label: "AMM Pool", cls: "sb-muted" };
+    return null;
+  }
+  function sbChip(text, cls, title) {
+    return '<span class="sb ' + cls + '"' + (title ? ' title="' + esc(title) + '"' : "") + ">" + esc(text) + "</span>";
+  }
+  function safetyChips(mint, opts) {
+    const compact = opts && opts.compact;
+    const sources = tokenSources(mint);
+    const chips = [];
+    const mintRev = authorityRevoked(sources, "mint");
+    const freezeRev = authorityRevoked(sources, "freeze");
+    if (!compact || mintRev != null) {
+      chips.push(mintRev === true ? sbChip("Mint ✓", "sb-good", "Mint authority revoked")
+        : mintRev === false ? sbChip("Mint ⚠", "sb-bad", "Mint authority still active")
+        : sbChip("Mint —", "sb-muted", "Mint authority not checked yet"));
+    }
+    if (!compact || freezeRev != null) {
+      chips.push(freezeRev === true ? sbChip("Freeze ✓", "sb-good", "Freeze authority revoked")
+        : freezeRev === false ? sbChip("Freeze ⚠", "sb-bad", "Freeze authority still active")
+        : sbChip("Freeze —", "sb-muted", "Freeze authority not checked yet"));
+    }
+    const top10 = num(pickField(sources, ["top10_pct", "top10_holder_pct"]));
+    if (!compact || top10 != null) {
+      chips.push(top10 == null ? sbChip("Top10 —", "sb-muted", "Top-10 holder share not checked yet")
+        : sbChip("Top10 " + top10.toFixed(1) + "%", top10 < 25 ? "sb-good" : top10 < 40 ? "sb-warn" : "sb-bad", "Share held by the top 10 holders"));
+    }
+    const dev = num(pickField(sources, ["dev_pct", "dev_share_pct", "creator_pct", "deployer_pct", "dev_holding_pct"]));
+    if (!compact || dev != null) {
+      chips.push(dev == null ? sbChip("Dev —", "sb-muted", "Dev share not checked yet")
+        : sbChip("Dev " + dev.toFixed(1) + "%", dev < 5 ? "sb-good" : dev < 10 ? "sb-warn" : "sb-bad", "Share held by the dev wallet"));
+    }
+    const grad = graduationInfo(mint, sources);
+    const liq = liquidityStatus(mint, sources, grad);
+    if (liq && !compact) chips.push(sbChip(liq.label, liq.cls, "Liquidity status"));
+    const age = fmtAge(tokenAgeSec(mint, sources));
+    if (!compact || age != null) chips.push(age == null ? sbChip("Age —", "sb-muted", "Token age unknown") : sbChip("Age " + age, "sb-age", "Token age since the pair was created"));
+    return { chips, grad, top10 };
+  }
+
+  function graduationHtml(grad) {
+    if (!grad) return "";
+    if (grad.kind === "graduated") return '<span class="sb sb-good grad-pill">Graduated ✓</span>';
+    const pct = grad.pct;
+    const detail = grad.mcap != null ? " (" + fmtUsd(grad.mcap) + " / $69K)" : "";
+    return '<div class="grad" title="Pump.fun graduation progress by market cap (graduates near $69K)">' +
+      '<span class="grad-label num">Graduation: ' + (pct != null ? Math.round(pct) + "%" : "—") + esc(detail) + "</span>" +
+      '<span class="grad-track"><span class="grad-fill" style="width:' + (pct != null ? pct.toFixed(1) : 0) + '%"></span></span>' +
+      "</div>";
+  }
+
+  function renderInspectorSafety() {
+    const box = $("insp-safety");
+    if (!box) return;
+    const mint = state.selectedMint;
+    if (!mint) { box.hidden = true; box.innerHTML = ""; return; }
+    const s = safetyChips(mint);
+    box.hidden = false;
+    box.innerHTML = '<div class="sb-row">' + s.chips.join("") + "</div>" + graduationHtml(s.grad);
+  }
+
+  function radarCoinMeta(mint) {
+    const sources = tokenSources(mint);
+    const bits = [];
+    const age = fmtAge(tokenAgeSec(mint, sources));
+    if (age != null) bits.push('<span class="rc-age" title="Token age">' + esc(age) + "</span>");
+    const top10 = num(pickField(sources, ["top10_pct", "top10_holder_pct"]));
+    if (top10 != null) {
+      const cls = top10 < 25 ? "sb-good" : top10 < 40 ? "sb-warn" : "sb-bad";
+      bits.push('<span class="rc-pill ' + cls + '" title="Top-10 holder share">Top10 ' + top10.toFixed(1) + "%</span>");
+    }
+    const dev = num(pickField(sources, ["dev_pct", "dev_share_pct", "creator_pct", "deployer_pct", "dev_holding_pct"]));
+    if (dev != null) {
+      const cls = dev < 5 ? "sb-good" : dev < 10 ? "sb-warn" : "sb-bad";
+      bits.push('<span class="rc-pill ' + cls + '" title="Dev share">Dev ' + dev.toFixed(1) + "%</span>");
+    }
+    const grad = graduationInfo(mint, sources);
+    if (grad && grad.kind === "graduated") bits.push('<span class="rc-pill sb-good">Graduated ✓</span>');
+    else if (grad && grad.kind === "pre" && grad.pct != null) bits.push('<span class="rc-pill sb-info" title="Pump.fun graduation progress">Grad ' + Math.round(grad.pct) + "%</span>");
+    return bits.length ? '<span class="coin-meta num">' + bits.join("") + "</span>" : "";
+  }
+
+  // ---------- smart money ----------
+  function trackedWallets() {
+    const bs = state.botState || {};
+    const rows = Array.isArray(bs.tracked_wallets) ? bs.tracked_wallets : [];
+    return rows.map((w) => (typeof w === "string" ? { wallet: w } : w)).filter((w) => w && typeof w === "object");
+  }
+  function smartFeed() {
+    const bs = state.botState || {};
+    const rows = Array.isArray(bs.smart_money_feed) ? bs.smart_money_feed : [];
+    return rows.filter((r) => r && typeof r === "object");
+  }
+  function walletShort(w) {
+    const a = String(w || "");
+    return a.length > 10 ? a.slice(0, 4) + "…" + a.slice(-4) : a;
+  }
+  function feedTime(r) {
+    const t = r.time || r.timestamp || r.timestamp_iso || r.block_time || r.at;
+    if (t == null) return r.time_pt ? String(r.time_pt) : "--";
+    if (typeof t === "number" || /^\d+$/.test(String(t))) {
+      const n = Number(t);
+      return pst(new Date(n < 1e12 ? n * 1000 : n).toISOString());
+    }
+    return pst(t);
+  }
+  function renderSmartMoney() {
+    const box = $("smart-panel");
+    if (!box || !state.botState) return;
+    const bs = state.botState;
+    const wallets = trackedWallets();
+    const ft = (r) => new Date(r.time || r.timestamp || r.timestamp_iso || 0).getTime() || 0;
+    const feed = smartFeed().slice().sort((a, b) => ft(b) - ft(a));
+    setText("smart-count", String(feed.length));
+    const exported = Array.isArray(bs.tracked_wallets) || Array.isArray(bs.smart_money_feed);
+    if (!exported) {
+      box.innerHTML = '<div class="empty empty-line">Smart-money data is not in the bot sync yet.</div>';
+      return;
+    }
+    const walletHtml = wallets.length ? '<div class="sm-wallets">' + wallets.map((w, i) => {
+      const addr = w.wallet || w.address || "";
+      const label = clean(w.label || w.name || "") || ("Wallet " + (i + 1));
+      const tier = String(w.tier || "").toLowerCase();
+      return '<a class="sm-wallet" href="https://solscan.io/account/' + esc(addr) + '" target="_blank" rel="noopener" title="' + esc(clean(w.trade_style || w.style || "") || addr) + '">' +
+        '<span class="sm-label">' + esc(label) + '</span><span class="sm-addr num">' + esc(walletShort(addr)) + "</span>" +
+        (tier && tier !== "verified" ? '<span class="sm-tier">watch</span>' : "") + "</a>";
+    }).join("") + "</div>" : "";
+    let body;
+    if (!feed.length) {
+      body = '<div class="sm-empty muted">Watching ' + wallets.length + " skilled wallet" + (wallets.length === 1 ? "" : "s") + " — no fresh buys in current window</div>";
+    } else {
+      body = '<div class="table-wrap"><table class="tbl hist-tbl sm-tbl"><thead><tr><th class="num">Time (PT)</th><th>Wallet</th><th>Coin</th><th>Action</th><th class="num">Size</th></tr></thead><tbody>' +
+        feed.slice(0, 40).map((r) => {
+          const action = String(r.action || r.side || "").toUpperCase();
+          const sell = action.includes("SELL");
+          const size = num(r.size_usd != null ? r.size_usd : r.amount_usd);
+          const sol = num(r.size_sol != null ? r.size_sol : r.amount_sol);
+          const sizeTxt = size != null ? fmtUsd(size) : sol != null ? sol.toFixed(2) + " SOL" : "--";
+          const label = clean(r.wallet_label || r.label || "") || walletShort(r.wallet || r.address || "");
+          const coin = r.mint ? '<span class="coin sm-coin" data-mint="' + esc(r.mint) + '">' + esc(r.symbol || shortMint(r.mint)) + "</span>"
+            : '<span class="coin">' + esc(r.symbol || "--") + "</span>";
+          return '<tr class="' + (r.mint ? "clickable " : "") + (r.mint && r.mint === state.selectedMint ? "selected" : "") + '"' + (r.mint ? ' data-mint="' + esc(r.mint) + '"' : "") + ">" +
+            '<td class="num" data-label="Time">' + esc(feedTime(r)) + "</td>" +
+            '<td data-label="Wallet">' + esc(label) + "</td>" +
+            "<td>" + coin + "</td>" +
+            '<td data-label="Action"><span class="side-badge ' + (sell ? "side-sell" : "side-buy") + '">' + esc(action || "--") + "</span></td>" +
+            '<td class="num" data-label="Size">' + esc(sizeTxt) + "</td></tr>";
+        }).join("") + "</tbody></table></div>";
+    }
+    box.innerHTML = walletHtml + body;
+  }
+
+  // ---------- staged exit ladder ----------
+  function ladderFlags(p) {
+    const ex = positionExecs(p).map((e) => String(e.reason_raw || e.reason || "").toLowerCase());
+    const L = p.ladder && typeof p.ladder === "object" && !Array.isArray(p.ladder) ? p.ladder : {};
+    const trim1 = p.trim1_done === true || L.trim1_done === true || ex.some((r) => r.includes("trim1") || r.includes("scalp_trim") || r === "trim 1");
+    const trim2 = p.trim2_done === true || L.trim2_done === true || ex.some((r) => r.includes("trim2") || r === "trim 2");
+    const added = p.add_done === true || p.scaled_in === true || p.scale_in_done === true || L.add_done === true || L.scale_in_done === true || ex.some((r) => r.includes("add") || r.includes("scale_in") || r.includes("scale in"));
+    return { added, trim1, trim2 };
+  }
+  function ladderHtml(p, pnl) {
+    const L = p.ladder && typeof p.ladder === "object" && !Array.isArray(p.ladder) ? p.ladder : {};
+    const entry = num(L.entry_price_usd) || num(p.entry_price_usd) || 0;
+    if (!(entry > 0)) return "";
+    const px = pnl.px > 0 ? pnl.px : entry;
+    const stop = num(L.stop_price_usd) || activeStop(p) || entry * 0.8;
+    const add = num(L.add_price_usd) || num(L.scale_in_price_usd) || entry * 1.15;
+    const trim1 = num(L.trim1_price_usd) || num(p.trim1_price_usd) || entry * 1.35;
+    const trim2 = num(L.trim2_price_usd) || num(p.trim2_price_usd) || entry * 1.8;
+    const flags = ladderFlags(p);
+    if (Array.isArray(p.ladder)) {
+      for (const m of p.ladder) {
+        if (!m || typeof m !== "object") continue;
+        const k = String(m.key || m.label || "").toLowerCase();
+        if (m.done === true && k.includes("add")) flags.added = true;
+        if (m.done === true && k.includes("trim1") || m.done === true && k.includes("trim 1")) flags.trim1 = true;
+        if (m.done === true && k.includes("trim2") || m.done === true && k.includes("trim 2")) flags.trim2 = true;
+      }
+    }
+    const peak = num(p.peak_price_usd) || 0;
+    const trailOn = flags.trim2;
+    const trailStop = trailOn ? (num(L.runner_trail_price_usd) || (peak > 0 ? peak * 0.85 : null)) : null;
+    // Axis in % from entry: from the stop (or lower if price fell through it) to just past Trim 2 / live price.
+    const pctOf = (price) => ((price - entry) / entry) * 100;
+    const lo = Math.min(pctOf(stop), pctOf(px), -20) - 3;
+    const hi = Math.max(pctOf(trim2) + 12, pctOf(px) + 5, pctOf(peak) + 5);
+    const x = (pct) => Math.max(0, Math.min(100, ((pct - lo) / (hi - lo)) * 100));
+    const marks = [
+      { label: "-20% Stop", short: "Stop", pct: pctOf(stop), cls: "lm-stop" },
+      { label: "Entry", short: "Entry", pct: 0, cls: "lm-entry" },
+      { label: flags.added ? "+15% Add ✓" : "+15% Add", short: flags.added ? "Add ✓" : "Add", pct: pctOf(add), cls: flags.added ? "lm-done" : "" },
+      { label: flags.trim1 ? "+35% Trim 1 ✓" : "+35% Trim 1", short: flags.trim1 ? "T1 ✓" : "Trim 1", pct: pctOf(trim1), cls: flags.trim1 ? "lm-done" : "" },
+      { label: flags.trim2 ? "+80% Trim 2 ✓" : "+80% Trim 2", short: flags.trim2 ? "T2 ✓" : "Trim 2", pct: pctOf(trim2), cls: flags.trim2 ? "lm-done" : "" },
+      { label: "Runner 15% Trail", short: "Runner", pct: pctOf(trim2) + 12 > hi - 4 ? hi - 4 : pctOf(trim2) + 12, cls: trailOn ? "lm-done" : "" },
+    ];
+    const nowPct = pctOf(px);
+    const fillLeft = x(Math.min(0, nowPct));
+    const fillRight = x(Math.max(0, nowPct));
+    const nowCls = nowPct >= 0 ? "ln-up" : "ln-down";
+    const stopDist = px > 0 ? ((px - stop) / px) * 100 : null;
+    return '<div class="ladder" aria-label="Staged exit ladder">' +
+      '<div class="ladder-track">' +
+        '<span class="ladder-fill ' + nowCls + '" style="left:' + fillLeft.toFixed(2) + "%;width:" + Math.max(0, fillRight - fillLeft).toFixed(2) + '%"></span>' +
+        (trailStop ? '<span class="ladder-trail" style="left:' + x(pctOf(trailStop)).toFixed(2) + '%" title="Runner trail stop ' + esc(fmtPrice(trailStop)) + '"></span>' : "") +
+        marks.map((m, i) => '<span class="ladder-mark ' + m.cls + (i === 0 ? " lm-first" : i === marks.length - 1 ? " lm-last" : "") + '" style="left:' + x(m.pct).toFixed(2) + '%" title="' + esc(m.label) + '"></span>').join("") +
+        '<span class="ladder-now ' + nowCls + '" style="left:' + x(nowPct).toFixed(2) + '%" title="Live price ' + esc(fmtPrice(px)) + " (" + esc(fmtPct(nowPct)) + ')"><span class="ladder-now-tag num">' + esc(fmtPct(nowPct)) + "</span></span>" +
+      "</div>" +
+      '<div class="ladder-labels">' + marks.map((m, i) =>
+        '<span class="ladder-label ' + (i % 2 ? "ll-low " : "") + m.cls + (i === 0 ? " lm-first" : i === marks.length - 1 ? " lm-last" : "") + '" style="left:' + x(m.pct).toFixed(2) + '%"><span class="ll-full">' + esc(m.label) + '</span><span class="ll-short">' + esc(m.short) + "</span></span>").join("") +
+      "</div>" +
+      '<div class="ladder-foot num"><span>Live ' + fmtPrice(px) + " · " + fmtPct(nowPct) + " from entry</span>" +
+        (stopDist != null ? "<span>Stop " + fmtPrice(stop) + " · " + Math.abs(stopDist).toFixed(1) + (stopDist >= 0 ? "% below" : "% above live (past stop)") + "</span>" : "") +
+        (trailStop ? "<span>Runner trail stop " + fmtPrice(trailStop) + "</span>" : "") + "</div>" +
+      "</div>";
+  }
+
   // ---------- open positions ----------
   function activeStop(p) {
     const plan = p.exit_plan && typeof p.exit_plan === "object" ? p.exit_plan : {};
@@ -635,6 +950,7 @@
             (dist != null ? ' <small class="' + (dist <= 5 ? "neg" : "muted") + '">' + dist.toFixed(1) + "% away</small>" : "") + "</span></div>" +
           '<div class="kv-i pos-next"><span class="k">Next Milestone</span><span class="v">' + esc(nextMilestone(p, pnl.pct)) + "</span></div>" +
         "</div>" +
+        ladderHtml(p, pnl) +
         '<div class="pos-thesis"><strong>Entry thesis</strong>' + esc(thesisText(p)) + (note ? ' <span class="note">· ' + esc(note) + "</span>" : "") + "</div>" +
         "</div>";
     }).join("");
@@ -718,7 +1034,7 @@
       const a = activity(r);
       const vl = a.volLiq != null ? (a.volLiq >= 10 ? a.volLiq.toFixed(1) : a.volLiq.toFixed(2)) + "x" : "--";
       return '<tr class="clickable ' + (r.mint === state.selectedMint ? "selected" : "") + '" data-mint="' + esc(r.mint) + '">' +
-        '<td class="r-coin"><span class="coin">' + esc(r.symbol || shortMint(r.mint)) + "</span>" + venueHtml(r.mint, a.dexId) + '<span class="coin-sub">' + esc(shortMint(r.mint)) + "</span></td>" +
+        '<td class="r-coin"><span class="coin">' + esc(r.symbol || shortMint(r.mint)) + "</span>" + venueHtml(r.mint, a.dexId) + '<span class="coin-sub">' + esc(shortMint(r.mint)) + "</span>" + radarCoinMeta(r.mint) + "</td>" +
         '<td class="num r-mcap" data-label="MCap / Liq">' + fmtUsd(a.mcap) + '<span class="cell-sub">' + (a.liq ? fmtUsd(a.liq) : "Liq n/a") + "</span></td>" +
         '<td class="num r-tf" data-label="5m / 1h / 6h / 24h"><span class="tf">' + chgHtml(a.chg) + chgHtml(a.chg1h) + chgHtml(a.chg6h) + chgHtml(a.chg24h) + "</span></td>" +
         '<td class="num r-vol" data-label="5m Vol / Vol/Liq">' + fmtUsd(a.vol) + '<span class="cell-sub">' + vl + "</span></td>" +
@@ -840,13 +1156,13 @@
   }
 
   function setHist(name) {
-    state.hist = ["closed", "tx", "skips"].includes(name) ? name : "closed";
+    state.hist = ["closed", "tx", "skips", "smart"].includes(name) ? name : "closed";
     document.querySelectorAll(".tab[data-hist]").forEach((b) => {
       const on = b.dataset.hist === state.hist;
       b.classList.toggle("active", on);
       b.setAttribute("aria-selected", on ? "true" : "false");
     });
-    ["closed", "tx", "skips"].forEach((t) => { const el = $("hist-" + t); if (el) el.hidden = t !== state.hist; });
+    ["closed", "tx", "skips", "smart"].forEach((t) => { const el = $("hist-" + t); if (el) el.hidden = t !== state.hist; });
   }
 
   // ---------- inspector ----------
@@ -890,6 +1206,7 @@
       empty.hidden = false;
     }
     renderMetrics();
+    renderInspectorSafety();
   }
 
   function mItem(k, v) {
@@ -963,6 +1280,7 @@
     renderSkips();
     renderClosed();
     renderExecutions();
+    renderSmartMoney();
     renderApprovals();
     if (!state.dexPairs.has(mint)) fetchDexPairs([mint]).then(() => renderInspector());
   }
@@ -975,6 +1293,7 @@
     renderSkips();
     renderClosed();
     renderExecutions();
+    renderSmartMoney();
     renderApprovals();
   }
 

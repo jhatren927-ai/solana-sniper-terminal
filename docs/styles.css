@@ -281,3 +281,75 @@ th.sortable { cursor: pointer; }
   .radar-sort-mobile button { background: var(--panel-2); border: 1px solid var(--line-2); border-radius: 3px; padding: 1px 7px; font-size: 11px; color: var(--muted); white-space: nowrap; }
   .radar-sort-mobile button.sorted { color: var(--blue); border-color: rgba(90, 162, 255, 0.5); }
 }
+
+/* ---------- Safety badges, token age, Pump.fun graduation ---------- */
+.insp-safety { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; padding: 6px 12px; border-bottom: 1px solid var(--line); background: rgba(20, 24, 35, 0.45); }
+.insp-safety[hidden] { display: none; }
+.sb-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-width: 0; }
+.sb { display: inline-block; font-size: 10.5px; font-weight: 700; letter-spacing: 0.2px; border-radius: 3px; padding: 0 6px; line-height: 17px; border: 1px solid var(--line-2); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.sb-good { color: var(--green); border-color: rgba(47, 209, 139, 0.4); background: rgba(47, 209, 139, 0.08); }
+.sb-warn { color: var(--amber); border-color: rgba(240, 180, 76, 0.45); background: rgba(240, 180, 76, 0.08); }
+.sb-bad { color: #ff8a94; border-color: rgba(255, 93, 108, 0.5); background: rgba(255, 93, 108, 0.12); }
+.sb-muted { color: #6d7589; border-color: var(--line); background: transparent; font-weight: 600; }
+.sb-info { color: #93b8f0; border-color: #2a3d5c; background: rgba(90, 162, 255, 0.07); }
+.sb-age { color: #c3c9d6; border-color: var(--line-2); background: var(--panel-2); }
+.grad { display: inline-flex; align-items: center; gap: 8px; margin-left: auto; min-width: 0; }
+.grad-label { font-size: 11px; font-weight: 600; color: #c3c9d6; white-space: nowrap; }
+.grad-track { display: inline-block; width: 120px; height: 6px; border-radius: 3px; background: #1c2230; border: 1px solid var(--line-2); overflow: hidden; flex: none; }
+.grad-fill { display: block; height: 100%; background: linear-gradient(90deg, #2fd18b, #7fd6a8); border-radius: 3px; }
+.grad-pill { margin-left: auto; }
+
+.coin-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 5px; margin-top: 2px; font-size: 10px; line-height: 14px; }
+.rc-age { color: var(--muted); }
+.rc-age::before { content: "Age "; color: #5f677a; }
+.rc-pill { display: inline-block; border: 1px solid var(--line-2); border-radius: 3px; padding: 0 4px; font-weight: 600; white-space: nowrap; }
+.rc-pill.sb-good { background: rgba(47, 209, 139, 0.08); }
+.rc-pill.sb-warn { background: rgba(240, 180, 76, 0.08); }
+.rc-pill.sb-bad { background: rgba(255, 93, 108, 0.12); }
+.rc-pill.sb-info { background: rgba(90, 162, 255, 0.07); }
+
+/* ---------- Staged exit ladder ---------- */
+.ladder { padding: 12px 10px 2px; }
+.ladder-track { position: relative; height: 6px; border-radius: 3px; background: #1c2230; border: 1px solid var(--line-2); }
+.ladder-fill { position: absolute; top: 0; bottom: 0; border-radius: 3px; }
+.ladder-fill.ln-up { background: rgba(47, 209, 139, 0.55); }
+.ladder-fill.ln-down { background: rgba(255, 93, 108, 0.55); }
+.ladder-mark { position: absolute; top: -3px; width: 2px; height: 10px; margin-left: -1px; background: #4a536a; border-radius: 1px; }
+.ladder-mark.lm-stop { background: var(--red); }
+.ladder-mark.lm-entry { background: #c3c9d6; }
+.ladder-mark.lm-done { background: var(--green); }
+.ladder-trail { position: absolute; top: -5px; width: 0; height: 14px; border-left: 2px dashed var(--amber); }
+.ladder-now { position: absolute; top: 50%; width: 12px; height: 12px; margin: -6px 0 0 -6px; border-radius: 50%; background: var(--text); border: 2px solid var(--bg); box-shadow: 0 0 0 2px var(--blue); z-index: 2; }
+.ladder-now.ln-up { box-shadow: 0 0 0 2px var(--green); }
+.ladder-now.ln-down { box-shadow: 0 0 0 2px var(--red); }
+.ladder-now-tag { position: absolute; left: 50%; bottom: 11px; transform: translateX(-50%); font-size: 9.5px; font-weight: 700; color: var(--text); background: #1a2030; border: 1px solid var(--line-2); border-radius: 3px; padding: 0 3px; line-height: 13px; white-space: nowrap; }
+.ladder-labels { position: relative; height: 30px; margin-top: 4px; }
+.ladder-label { position: absolute; top: 0; transform: translateX(-50%); font-size: 9.5px; line-height: 12px; color: var(--muted); white-space: nowrap; }
+.ladder-label.lm-first { transform: none; }
+.ladder-label.lm-last { transform: translateX(-100%); }
+.ladder-label.lm-stop { color: #ff8a94; }
+.ladder-label.lm-done { color: var(--green); font-weight: 700; }
+.ladder-label.ll-low { top: 15px; }
+.ll-short { display: none; }
+.ladder-foot { display: flex; flex-wrap: wrap; gap: 2px 12px; margin-top: 2px; font-size: 10.5px; color: var(--muted); }
+
+/* ---------- Smart money ---------- */
+.smart-panel { display: flex; flex-direction: column; }
+.sm-wallets { display: flex; flex-wrap: wrap; gap: 5px; padding: 8px 12px; border-bottom: 1px solid var(--line); }
+.sm-wallet { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--line-2); border-radius: 3px; padding: 1px 7px; font-size: 11px; color: #c3c9d6; background: var(--panel-2); max-width: 100%; }
+.sm-wallet:hover { text-decoration: none; border-color: var(--blue); }
+.sm-label { font-weight: 700; }
+.sm-addr { color: var(--muted); font-size: 10.5px; }
+.sm-tier { color: var(--amber); font-size: 9.5px; text-transform: uppercase; }
+.sm-empty { padding: 10px 12px; font-size: 12px; }
+.sm-coin { cursor: pointer; color: var(--blue); }
+
+@media (max-width: 900px) {
+  .grad { margin-left: 0; width: 100%; }
+  .grad-pill { margin-left: 0; }
+  .grad-track { flex: 1; width: auto; }
+  .insp-safety { padding: 6px 10px; }
+  .ll-full { display: none; }
+  .ll-short { display: inline; }
+  .ladder { padding-left: 4px; padding-right: 4px; }
+}
