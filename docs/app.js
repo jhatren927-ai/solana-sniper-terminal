@@ -63,7 +63,10 @@
   }
   function scrub(text) {
     return String(text || "")
-      .replace(/moons*bag/gi, "runner")
+      .replace(/moons*bag/gi, "Run")
+      .replace(/\b(?:runner\s+)?trim\s*2\b/gi, "TP2")
+      .replace(/\b(?:runner\s+|scalp\s+|dynamic momentum\s+|weak[- ]top\s+)?trim(?:med)?(?:\s*1)?\b/gi, "TP1")
+      .replace(/\brunners?\b/gi, "Run")
       .replace(/bonding[s_-]*curve/gi, "pre-grad Pump.fun");
   }
   function fmtUsd(v, signed) {
@@ -292,8 +295,8 @@
     const todayKey = PT_DAY.format(now);
     const weekAgoMs = now.getTime() - 7 * 86400 * 1000;
 
-    // Realized P&L comes from every SELL fill (including partial trims on still-open
-    // positions such as Freenet Trim 1), not only fully CLOSED positions.
+    // Realized P&L comes from every SELL fill (including partial TP1 / TP2 sells on still-open
+    // positions such as Freenet TP1), not only fully CLOSED positions.
     const sells = Array.isArray(bs.recent_executions)
       ? bs.recent_executions.filter(e => String(e.side || "").toUpperCase() === "SELL")
       : [];
@@ -356,7 +359,7 @@
     $("perf-dd").textContent = maxDd.toFixed(1) + "%";
   }
 
-  // Remaining cost basis of an open position after partial trims (never the initial clip).
+  // Remaining cost basis of an open position after partial TP1 / TP2 sells (never the initial clip).
   function positionCostBasis(p) {
     const rem = num(p.remaining_usd_cost_basis);
     if (rem != null && rem > 0) return rem;
@@ -426,6 +429,31 @@
     $("acct-cash").textContent = fmtMoney(cash, false);
     $("acct-deployed").textContent = fmtMoney(deployed, false);
     $("acct-start").textContent = fmtMoney(start, false);
+    renderExpectancy();
+  }
+
+  // --- Live expectancy feedback: what the bot learned from closed trades + verified shadow checks ---
+  function renderExpectancy() {
+    const strip = document.querySelector(".playbook-strip");
+    if (!strip) return;
+    let box = document.getElementById("expectancy-learn");
+    if (!box) {
+      box = document.createElement("div");
+      box.id = "expectancy-learn";
+      box.className = "muted-tag mono";
+      box.style.marginTop = "6px";
+      strip.parentNode.insertBefore(box, strip.nextSibling);
+    }
+    const ex = (state.botState && state.botState.expectancy_buckets) || {};
+    const groups = [ex.buckets || {}, ex.velocity_tiers || {}];
+    const names = { fresh_high_risk: "Fresh / High-Risk", core_young: "Core 30m-6h", core_mature: "Core 6h-7d", high_vel: "High velocity", standard_vel: "Standard velocity" };
+    const parts = [];
+    groups.forEach(g => Object.keys(g).forEach(k => {
+      const b = g[k] || {};
+      const mult = num(b.size_multiplier);
+      parts.push((names[k] || k) + " " + (mult == null ? "1.00" : mult.toFixed(2)) + "x (" + (b.samples || 0) + ")");
+    }));
+    box.textContent = parts.length ? "Live expectancy sizing: " + parts.join(" · ") : "Live expectancy sizing: learning";
   }
 
   // --- Render: Scan Funnel & Top Skip Reasons ---
@@ -536,7 +564,7 @@
 
     if (state.tradesTab === "open") {
       if (!opens.length) {
-        body.innerHTML = '<div class="empty-box"><strong>0 open positions</strong> — Full-auto scanner is running every 60s, enforcing all 8 hard safety checks + Risk ≤4/10 + verified 1m structure before firing a $200 starter clip.</div>';
+        body.innerHTML = '<div class="empty-box"><strong>0 open positions</strong> — Full-auto scanner is running every 60s, enforcing all 8 hard safety checks + Risk ≤4/10 + verified 1m structure before a dynamic entry (Core $45–$75 / High-Risk $20–$35, scaled by live expectancy &amp; liquidity).</div>';
         return;
       }
       body.innerHTML = opens.map(p => {
@@ -546,14 +574,14 @@
         const cost = num(p.cost_basis_usd) || 0;
         const unreal = (px != null && tokens > 0) ? (px * tokens - cost) : (num(p.unrealized_pnl_usd) || 0);
         const pct = (px != null && entry > 0) ? ((px - entry) / entry) * 100 : (num(p.unrealized_pnl_pct) || 0);
-        const prog = Math.max(0, Math.min(100, ((pct + 20) / 55) * 100)); // -20% stop to +35% trim1
+        const prog = Math.max(0, Math.min(100, ((pct + 20) / 55) * 100)); // Stop to TP1
         const flash = getFlashClass(p.mint);
         const sel = state.selectedMint === p.mint ? " selected" : "";
         return '<div class="trade-row' + sel + '" data-open-id="' + p.id + '" data-mint="' + esc(p.mint) + '">' +
           '<div><div class="tr-sym">#' + esc(p.id) + ' ' + esc(p.symbol) + '</div><div class="tr-sub mono">Entry ' + fmtPrice(entry) + ' · ' + fmtAge(p.age_minutes) + '</div></div>' +
           '<div><div class="mono ' + flash + '">' + fmtPrice(px) + '</div><div class="tr-sub mono">Cost ' + fmtMoney(cost, false) + '</div></div>' +
           '<div><div class="mono ' + clsSign(unreal) + ' ' + flash + '">' + fmtMoney(unreal, true) + ' (' + fmtPct(pct, 1) + ')</div>' +
-          '<div class="ladder-mini" title="Progress from -20% stop to +35% Trim 1"><div class="ladder-mini-fill" style="width:' + prog.toFixed(0) + '%"></div></div></div>' +
+          '<div class="ladder-mini" title="Progress from Stop to TP1"><div class="ladder-mini-fill" style="width:' + prog.toFixed(0) + '%"></div></div></div>' +
           '<div><span class="badge badge-accent">Ladder →</span></div>' +
         '</div>';
       }).join("");
@@ -870,7 +898,7 @@
     const hc = (dec && dec.hard_checks) || {};
     const checkDefs = [
       ["Liq ≥$15K", hc.liquidity],
-      ["Age ≥30m", hc.age_minutes],
+      ["Age (Core 30m–7d / High-Risk fresh)", hc.age_minutes],
       ["Mint Off", hc.mint_auth_revoked || (rad && rad.mint_auth_revoked === true ? "PASS" : rad && rad.mint_auth_revoked === false ? "FAIL" : "")],
       ["Frz Off", hc.freeze_auth_revoked || (rad && rad.freeze_auth_revoked === true ? "PASS" : rad && rad.freeze_auth_revoked === false ? "FAIL" : "")],
       ["Top10 ≤40%", hc.top10_pct],
@@ -1131,10 +1159,10 @@
       const flash = getFlashClass(mint);
       const lad = item.ladder || {};
       const steps = [
-        ["Hard Stop (-20%)", num(lad.stop_price_usd) || entry * 0.8, "neg", false],
-        ["Winner Add (+15%)", num(lad.scale_in_price_usd) || entry * 1.15, "accent", Boolean(lad.scale_in_done)],
-        ["Trim 1 (+35%)", num(lad.trim1_price_usd) || entry * 1.35, "pos", Boolean(lad.trim1_done)],
-        ["Trim 2 (+80%)", num(lad.trim2_price_usd) || entry * 1.8, "pos", Boolean(lad.trim2_done)],
+        ["Stop (-20%)", num(lad.stop_price_usd) || entry * 0.8, "neg", false],
+        ["TP1 (momentum shift)", num(lad.trim1_price_usd) || entry * 1.35, "pos", Boolean(lad.trim1_done)],
+        ["TP2", num(lad.trim2_price_usd) || entry * 1.8, "pos", Boolean(lad.trim2_done)],
+        ["Run (trail)", num(lad.runner_trail_price_usd) || 0, "pos", Boolean(lad.trim2_done)],
       ];
       html = '<div class="pos-panel">' +
         '<div class="pos-head"><span class="badge badge-pos">OPEN TRADE #' + esc(item.id) + ' ' + esc(item.symbol) + '</span>' +
@@ -1272,10 +1300,10 @@
     const ladder = item.ladder && Array.isArray(item.ladder.steps) ? item.ladder.steps : [];
     const ladderHtml = ladder.length
       ? ladder.map(s => '<div class="ladder-step"><span>' + esc(s.label || s.name) + '</span><strong class="mono">' + fmtPrice(s.target_price_usd) + ' (' + esc(s.status || "armed") + ')</strong></div>').join("")
-      : '<div class="ladder-step"><span>Hard Stop (-20%)</span><strong class="mono neg">Armed</strong></div>' +
-        '<div class="ladder-step"><span>Winner Add (+15%)</span><strong class="mono accent">+$100 scale-in</strong></div>' +
-        '<div class="ladder-step"><span>Trim 1 (+35%)</span><strong class="mono pos">Lock 40%</strong></div>' +
-        '<div class="ladder-step"><span>Trim 2 (+80%)</span><strong class="mono pos">Lock 35% + trail runner</strong></div>';
+      : '<div class="ladder-step"><span>Stop (-20%)</span><strong class="mono neg">Armed</strong></div>' +
+        '<div class="ladder-step"><span>TP1</span><strong class="mono pos">Sell part on momentum shift</strong></div>' +
+        '<div class="ladder-step"><span>TP2</span><strong class="mono pos">Sell more, trail the Run</strong></div>' +
+        '<div class="ladder-step"><span>Run</span><strong class="mono pos">Trails under swing lows / VWAP</strong></div>';
 
     $("drawer-body").innerHTML =
       '<div class="mini-grid-3">' +
