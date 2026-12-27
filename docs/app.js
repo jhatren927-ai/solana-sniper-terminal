@@ -716,7 +716,7 @@
         '</div>';
       }).join("");
     } else if (state.feedTab === "pumpfun") {
-      const banner = '<div class="info-callout"><strong>Why tracked:</strong> Live Pump.fun launches are monitored for graduation progress &amp; narrative momentum. Auto-entries strictly wait until graduated with <strong>$15K+ liquidity</strong> &amp; <strong>30m+ age</strong>.</div>';
+      const banner = '<div class="info-callout"><strong>Live Pump.fun Feed &amp; Vetting:</strong> Real-time active Pump.fun movers with live Dev %, Top-10 %, Bundler %, Sniper %, Swaps &amp; Volume used directly in coin vetting. Auto-entries run on graduated pools in <strong>High-Risk</strong> ($8K+ liq fresh launches) and <strong>Core</strong> ($15K+ liq, 30m+) velocity baskets.</div>';
       if (!pfRows.length) {
         body.innerHTML = banner + '<div class="empty-box">No live Pump.fun board rows cached yet.</div>';
         return;
@@ -731,6 +731,8 @@
               (p.narrative ? '<span class="badge badge-accent">' + esc(p.narrative) + '</span>' : '') +
             '</div>' +
             '<div class="dec-right mono"><span>MCap ' + fmtUsd(p.mcap_usd, false) + '</span>' +
+              (p.volume_24h_usd != null ? '<span>Vol ' + fmtUsd(p.volume_24h_usd, false) + '</span>' : '') +
+              (p.swaps != null ? '<span>' + p.swaps + ' swaps</span>' : '') +
               '<a class="ext-link" href="' + esc(p.url) + '" target="_blank" rel="noopener" onclick="event.stopPropagation()">Pump.fun ↗</a>' +
             '</div>' +
           '</div>' +
