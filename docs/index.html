@@ -10,7 +10,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./styles.css?v=20261226o" />
+  <link rel="stylesheet" href="./styles.css?v=20261226p" />
 </head>
 <body>
   <header class="topbar">
@@ -170,7 +170,7 @@
             <button class="flt-btn" data-dec-filter="passed" type="button">Passed Safety</button>
             <button class="flt-btn" data-dec-filter="shortlisted" type="button">Shortlisted (≤4/10)</button>
             <button class="flt-btn" data-dec-filter="skipped" type="button">Skipped</button>
-            <span class="filter-hint">Click any coin to inspect 1m candles &amp; holder bubbles →</span>
+            <span class="filter-hint">Click any coin to inspect its live chart &amp; holder bubbles →</span>
           </div>
 
           <div class="feed-body" id="feed-body"></div>
@@ -224,24 +224,25 @@
           <!-- Live Position P&L + Staged Exit Ladder (shown for open / closed trades) -->
           <div class="insp-section hidden" id="insp-position-panel"></div>
 
-          <!-- Native Multi-Timeframe Candle + VWAP Chart (Interactive SVG) -->
-          <div class="insp-section">
-            <div class="sec-head">
-              <span class="sub-kicker" id="candle-title">Live 1m Candles + VWAP</span>
-              <div class="tf-pills" id="chart-tf-pills" role="tablist" aria-label="Chart timeframe">
-                <button class="tf-pill active" data-chart-tf="1m" type="button">1m</button>
-                <button class="tf-pill" data-chart-tf="5m" type="button">5m</button>
-                <button class="tf-pill" data-chart-tf="15m" type="button">15m</button>
-                <button class="tf-pill" data-chart-tf="1h" type="button">1h</button>
+          <!-- Live DexScreener TradingView Chart (real-time embed) -->
+          <div class="insp-section" id="tv-chart-section">
+            <div class="sec-head tv-chart-head">
+              <span class="sub-kicker" id="tv-chart-title">Live TradingView Chart · DexScreener</span>
+              <div class="tv-chart-toggles">
+                <div class="tf-pills" role="group" aria-label="Chart scale">
+                  <button class="tf-pill active" data-chart-type="usd" type="button">USD</button>
+                  <button class="tf-pill" data-chart-type="marketCap" type="button">MCap</button>
+                </div>
+                <div class="tf-pills" role="group" aria-label="Live trades panel">
+                  <button class="tf-pill active" data-chart-trades="1" type="button">Chart + Live Trades</button>
+                  <button class="tf-pill" data-chart-trades="0" type="button">Chart Only</button>
+                </div>
+                <a class="ext-link" id="tv-dex-link" href="https://dexscreener.com/solana" target="_blank" rel="noopener">Open DexScreener ↗</a>
               </div>
-              <span class="ohlc-hud mono" id="candle-hud">Hover candle for O/H/L/C</span>
             </div>
-            <div class="chart-toggle-row chart-tools-row">
-              <div class="chart-levels-legend mono" id="chart-levels-legend"></div>
-              <button class="btn-subtle" id="toggle-dex-chart" type="button">Open DexScreener Full Chart</button>
+            <div class="tv-chart-wrap" id="tv-chart-wrap">
+              <iframe id="tv-chart-frame" title="DexScreener live TradingView chart" allow="clipboard-write" allowfullscreen></iframe>
             </div>
-            <div class="candle-wrap" id="candle-chart-wrap"></div>
-            <div class="dex-iframe-wrap hidden" id="dex-iframe-wrap"></div>
           </div>
 
           <!-- Real Per-Wallet Interactive SVG Holder Bubble Map -->
@@ -267,6 +268,19 @@
               <span class="muted-tag mono" id="social-updated">—</span>
             </div>
             <div id="social-panel"><div class="empty-box">Select a coin to see its Pump.fun activity and social discourse.</div></div>
+          </div>
+
+          <!-- External Live Views (only sources that allow embedding) -->
+          <div class="insp-section ext-live-card" id="ext-live-card">
+            <div class="sec-head tv-chart-head">
+              <span class="sub-kicker" id="ext-live-title">External Live Views</span>
+              <div class="tv-chart-toggles" id="ext-live-tabs" role="tablist"></div>
+              <a class="ext-link" id="ext-live-link" href="#" target="_blank" rel="noopener">Open in new tab ↗</a>
+            </div>
+            <div class="ext-live-wrap" id="ext-live-wrap">
+              <iframe id="ext-live-frame" title="External live coin view" allowfullscreen></iframe>
+            </div>
+            <div class="ext-live-blocked mono" id="ext-live-blocked"></div>
           </div>
 
           <!-- 5m Buy vs Sell Flow + MTF Structure Strip -->
@@ -297,6 +311,6 @@
     </div>
   </div>
 
-  <script src="./app.js?v=20261226o"></script>
+  <script src="./app.js?v=20261226p"></script>
 </body>
 </html>

@@ -11,13 +11,6 @@
   const DEX_TOKENS_URL = "https://api.dexscreener.com/latest/dex/tokens/";
   const TICK_INTERVAL_SEC = 5;
   const GIST_INTERVAL_MS = 15000;
-  const CHART_TTL_MS = 15000;
-  const CHART_TF = {
-    "1m": "minute?aggregate=1",
-    "5m": "minute?aggregate=5",
-    "15m": "minute?aggregate=15",
-    "1h": "hour?aggregate=1",
-  };
   const MAX_OPEN = 4;
 
   const PT_CLOCK = new Intl.DateTimeFormat("en-US", {
@@ -43,11 +36,13 @@
     tradesTab: "open",
     feedTab: "decisions",
     decFilter: "all",
-    dexChartOpen: false,
     dexPairs: new Map(),
-    candleFetchCache: new Map(),
-    chartTf: "1m",
-    chartInflight: new Set(),
+    chartType: "usd",
+    showTrades: true,
+    lastChartSrc: "",
+    chartPairByMint: new Map(),
+    extSrc: "birdeye",
+    lastExtSrc: "",
     knownOpenIds: null,
     userPickedCoin: false,
     prevPrices: new Map(),
@@ -251,7 +246,6 @@
     if (!mint) return;
     state.selectedMint = mint;
     state.userPickedCoin = true;
-    state.dexChartOpen = false;
     renderTrades();
     renderFeed();
     renderInspector();
@@ -843,23 +837,8 @@
 
     renderPositionPanel(open, closed, mint);
 
-    // Native multi-timeframe Candle + VWAP SVG Chart (live GeckoTerminal, 15s refresh)
-    renderCandleChart(mint, pair);
-
-    // DexScreener collapsible toggle
-    const dexWrap = $("dex-iframe-wrap");
-    const dexBtn = $("toggle-dex-chart");
-    dexBtn.textContent = state.dexChartOpen ? "Hide DexScreener Full Chart" : "Open DexScreener Full Chart";
-    dexWrap.classList.toggle("hidden", !state.dexChartOpen);
-    if (state.dexChartOpen) {
-      const src = "https://dexscreener.com/solana/" + encodeURIComponent(mint) + "?embed=1&theme=dark&trades=0&info=0";
-      if (!dexWrap.querySelector("iframe") || dexWrap.dataset.mint !== mint) {
-        dexWrap.dataset.mint = mint;
-        dexWrap.innerHTML = '<iframe src="' + src + '" title="DexScreener live chart" loading="lazy"></iframe>';
-      }
-    } else {
-      dexWrap.innerHTML = "";
-    }
+    // Live DexScreener TradingView chart (iframe src only changes when coin/toggle changes)
+    renderTvChart(mint, pair);
 
     // Real Per-Wallet Interactive SVG Holder Bubble Map
     renderHolderBubbleMap(holders, dec || open || closed, rad || open || closed);
@@ -871,312 +850,81 @@
     renderFlowAndMtf(pair, dec, rad);
   }
 
-  function computeVwap(candles) {
-    let pv = 0, vv = 0;
-    for (const c of candles) {
-      if (!Array.isArray(c) || c.length < 6) continue;
-      const h = num(c[2]), l = num(c[3]), cl = num(c[4]), v = num(c[5]);
-      if (h == null || l == null || cl == null || v == null || v <= 0) continue;
-      pv += ((h + l + cl) / 3) * v;
-      vv += v;
-    }
-    return vv > 0 ? pv / vv : null;
+  // --- Live DexScreener TradingView embed (main chart slot) ---
+  // Pair address is locked per mint on first resolution so background 5s/15s polls never change the URL.
+  function lockedPairFor(mint, pair) {
+    if (state.chartPairByMint.has(mint)) return state.chartPairByMint.get(mint);
+    const pa = (pair && pair.pairAddress) || ((state.dexPairs.get(mint) || {}).pairAddress) || null;
+    // Lock the first identifier actually shown (pair if known, else mint) so later polls never swap the URL.
+    state.chartPairByMint.set(mint, pa || mint);
+    return pa || mint;
   }
 
-  function dexChartButton(mint) {
-    return '<a class="ext-link" style="display:inline-block;margin-top:10px;padding:8px 12px;border:1px solid #38bdf8;border-radius:8px;color:#e0f2fe;font-weight:600;" href="https://dexscreener.com/solana/' + esc(mint) + '" target="_blank" rel="noopener">Open Live DexScreener Chart</a>';
+  function tvChartSrc(mint, pair) {
+    const target = lockedPairFor(mint, pair) || mint;
+    return "https://dexscreener.com/solana/" + encodeURIComponent(target) +
+      "?embed=1&loadChartSettings=0&trades=" + (state.showTrades ? 1 : 0) +
+      "&tabs=0&info=0&chartLeftToolbar=1&chartTheme=dark&theme=dark&chartStyle=1&chartType=" + state.chartType +
+      "&interval=5";
   }
 
-  async function resolvePairAddress(mint, pair) {
-    if (pair && pair.pairAddress) return pair.pairAddress;
-    const cached = state.dexPairs.get(mint);
-    if (cached && cached.pairAddress) return cached.pairAddress;
-    try {
-      const resp = await fetch(DEX_TOKENS_URL + encodeURIComponent(mint), { cache: "no-store" });
-      if (!resp.ok) return null;
-      const j = await resp.json();
-      const pairs = Array.isArray(j && j.pairs) ? j.pairs : [];
-      let best = null;
-      for (const p of pairs) {
-        if (!p || p.chainId !== "solana" || !p.baseToken || p.baseToken.address !== mint) continue;
-        const liq = num(p.liquidity && p.liquidity.usd) || 0;
-        if (!best || liq > (num(best.liquidity && best.liquidity.usd) || 0)) best = p;
-      }
-      if (best) {
-        state.dexPairs.set(mint, best);
-        return best.pairAddress || null;
-      }
-    } catch (_) {}
-    return null;
+  function renderTvChart(mint, pair) {
+    const frame = $("tv-chart-frame");
+    if (!frame) return;
+    const src = tvChartSrc(mint, pair);
+    // ANTI-RELOAD: only touch iframe.src when the computed URL actually differs.
+    if (state.lastChartSrc !== src) {
+      state.lastChartSrc = src;
+      frame.src = src;
+      frame.dataset.mint = mint;
+    }
+    const link = $("tv-dex-link");
+    if (link) link.href = "https://dexscreener.com/solana/" + encodeURIComponent(lockedPairFor(mint, pair) || mint);
+    document.querySelectorAll("[data-chart-type]").forEach(b => b.classList.toggle("active", b.dataset.chartType === state.chartType));
+    document.querySelectorAll("[data-chart-trades]").forEach(b => b.classList.toggle("active", (b.dataset.chartTrades === "1") === state.showTrades));
+    renderExternalLiveView(mint, pair);
   }
 
-  function showNoCandlesNote(mint, tf) {
-    const wrap = $("candle-chart-wrap");
-    const hud = $("candle-hud");
-    hud.textContent = "No GeckoTerminal " + tf + " candles";
-    wrap.dataset.tf = tf;
-    wrap.dataset.mint = mint;
-    wrap.dataset.bars = "0";
-    wrap.innerHTML = '<div style="padding:18px;text-align:center;color:#94a3b8;font-size:12px;">No ' + esc(tf) + ' candles indexed on GeckoTerminal for this pool yet (common for pre-graduation Pump.fun coins)<br/>' + dexChartButton(mint) + '</div>';
-    const lg = $("chart-levels-legend");
-    if (lg) lg.innerHTML = "";
-  }
+  // --- External Live Views: only sources whose servers allow embedding ---
+  const EXT_SOURCES = [
+    { key: "birdeye", label: "Birdeye TV", url: (mint) => "https://embed.birdeye.so/tv-widget/" + encodeURIComponent(mint) + "?chain=solana&viewMode=pair&chartInterval=5&chartType=Candle&theme=dark", open: (mint) => "https://birdeye.so/token/" + encodeURIComponent(mint) + "?chain=solana" },
+    { key: "gecko", label: "GeckoTerminal", url: (mint, pa) => "https://www.geckoterminal.com/solana/pools/" + encodeURIComponent(pa || mint) + "?embed=1&info=1&swaps=1&grayscale=0&light_chart=0", open: (mint, pa) => "https://www.geckoterminal.com/solana/pools/" + encodeURIComponent(pa || mint) },
+    { key: "rugcheck", label: "RugCheck", url: (mint) => "https://rugcheck.xyz/tokens/" + encodeURIComponent(mint), open: (mint) => "https://rugcheck.xyz/tokens/" + encodeURIComponent(mint) },
+  ];
 
-  function chartKey(pairAddress, tf) { return pairAddress + "|" + tf; }
-
-  function aggregateToHour(rows15) {
-    const buckets = new Map();
-    const sorted = rows15.filter(c => Array.isArray(c) && c.length >= 6).map(c => c.map(Number)).sort((a, b) => a[0] - b[0]);
-    for (const c of sorted) {
-      const h = Math.floor(c[0] / 3600) * 3600;
-      const b = buckets.get(h);
-      if (!b) buckets.set(h, [h, c[1], c[2], c[3], c[4], c[5]]);
-      else { b[2] = Math.max(b[2], c[2]); b[3] = Math.min(b[3], c[3]); b[4] = c[4]; b[5] += c[5]; }
+  function renderExternalLiveView(mint, pair) {
+    const tabs = $("ext-live-tabs");
+    const frame = $("ext-live-frame");
+    if (!tabs || !frame) return;
+    const pa = lockedPairFor(mint, pair);
+    if (!tabs.childElementCount) {
+      tabs.innerHTML = EXT_SOURCES.map(s => '<button class="tf-pill" data-ext-src="' + s.key + '" type="button">' + s.label + '</button>').join("");
+      tabs.querySelectorAll("[data-ext-src]").forEach(b => b.addEventListener("click", () => {
+        state.extSrc = b.dataset.extSrc;
+        if (state.selectedMint) renderInspector();
+      }));
+      const blocked = $("ext-live-blocked");
+      if (blocked) blocked.innerHTML = 'Blocked from embedding by the site itself (open directly): ' +
+        '<a class="ext-link" data-blk="pump" target="_blank" rel="noopener">Pump.fun ↗</a> · ' +
+        '<a class="ext-link" data-blk="gmgn" target="_blank" rel="noopener">GMGN ↗</a> · ' +
+        '<a class="ext-link" data-blk="bubble" target="_blank" rel="noopener">Bubblemaps ↗</a>';
     }
-    return Array.from(buckets.values());
-  }
-
-  let geckoChain = Promise.resolve();
-  let geckoLastAt = 0;
-  function geckoFetch(url) {
-    const run = geckoChain.then(async () => {
-      for (let attempt = 0; attempt < 2; attempt++) {
-        const wait = geckoLastAt + 350 - Date.now();
-        if (wait > 0) await new Promise(r => setTimeout(r, wait));
-        geckoLastAt = Date.now();
-        const resp = await fetch(url, { cache: "no-store" }).catch(() => null);
-        if (resp && resp.ok) return resp;
-        if (resp && resp.status === 404) return resp;
-        await new Promise(r => setTimeout(r, 1500 * (attempt + 1)));
-      }
-      return null;
-    });
-    geckoChain = run.catch(() => null);
-    return run;
-  }
-
-  async function fetchChartCandles(mint, pair, tf, force) {
-    const pairAddress = await resolvePairAddress(mint, pair);
-    if (state.selectedMint !== mint || state.chartTf !== tf) return;
-    if (!pairAddress) {
-      state.candleFetchCache.set("mint:" + mint + "|" + tf, { status: "empty", at: Date.now() });
-      showNoCandlesNote(mint, tf);
-      return;
+    const src = EXT_SOURCES.find(s => s.key === state.extSrc) || EXT_SOURCES[0];
+    tabs.querySelectorAll("[data-ext-src]").forEach(b => b.classList.toggle("active", b.dataset.extSrc === src.key));
+    const url = src.url(mint, pa);
+    if (state.lastExtSrc !== url) {
+      state.lastExtSrc = url;
+      frame.src = url;
+      frame.dataset.mint = mint;
     }
-    const key = chartKey(pairAddress, tf);
-    if (state.chartInflight.has(key)) return;
-    const cached = state.candleFetchCache.get(key);
-    if (!force && cached && cached.status === "ok" && Date.now() - cached.at < CHART_TTL_MS) return;
-    state.chartInflight.add(key);
-    try {
-      const url = "https://api.geckoterminal.com/api/v2/networks/solana/pools/" + encodeURIComponent(pairAddress) +
-        "/ohlcv/" + CHART_TF[tf] + "&limit=40&currency=usd";
-      // Serialize GeckoTerminal calls (~350ms apart) so bursts don't trip rate limits.
-      let resp = await geckoFetch(url);
-      let rows = null;
-      if (resp && resp.ok) {
-        const j = await resp.json();
-        const list = (((j || {}).data || {}).attributes || {}).ohlcv_list;
-        rows = Array.isArray(list) ? list.slice() : [];
-      } else if (tf === "1h") {
-        // GeckoTerminal's hourly endpoint is occasionally rate-limited (429); build real 1h bars from 15m bars.
-        const r15 = await geckoFetch("https://api.geckoterminal.com/api/v2/networks/solana/pools/" + encodeURIComponent(pairAddress) +
-          "/ohlcv/minute?aggregate=15&limit=160&currency=usd");
-        if (r15 && r15.ok) {
-          const j15 = await r15.json();
-          const l15 = (((j15 || {}).data || {}).attributes || {}).ohlcv_list;
-          if (Array.isArray(l15)) rows = aggregateToHour(l15);
-        }
-      }
-      if (!rows) {
-        if (!(cached && cached.status === "ok")) state.candleFetchCache.set(key, { status: "empty", at: Date.now() - CHART_TTL_MS + 5000 });
-      } else {
-        rows.sort((a, b) => Number(a[0]) - Number(b[0]));
-        const cleaned = [];
-        for (const c of rows.slice(-40)) {
-          if (!Array.isArray(c) || c.length < 6) continue;
-          cleaned.push([Number(c[0]), Number(c[1]), Number(c[2]), Number(c[3]), Number(c[4]), Number(c[5])]);
-        }
-        if (cleaned.length >= 2) {
-          state.candleFetchCache.set(key, { status: "ok", candles: cleaned, vwap: computeVwap(cleaned), at: Date.now(), pairAddress, tf });
-        } else if (!(cached && cached.status === "ok")) {
-          state.candleFetchCache.set(key, { status: "empty", at: Date.now() });
-        }
-      }
-    } catch (_) {
-      if (!(cached && cached.status === "ok")) state.candleFetchCache.set(key, { status: "empty", at: Date.now() });
-    } finally {
-      state.chartInflight.delete(key);
-    }
-    if (state.selectedMint === mint && state.chartTf === tf) renderCandleChart(mint, pair);
-  }
-
-  function positionLevels(mint) {
-    const bs = state.botState || {};
-    const open = (bs.open_positions || []).find(x => x.mint === mint);
-    if (!open) return [];
-    const lad = open.ladder || {};
-    const entry = num(lad.entry_price_usd) || num(open.entry_price_usd);
-    if (!entry) return [];
-    const lv = [
-      { key: "entry", label: "Entry", price: entry, color: "#38bdf8" },
-      { key: "stop", label: "Stop -20%", price: num(lad.stop_price_usd) || entry * 0.8, color: "#f43f5e" },
-      { key: "add", label: "Add +15%", price: num(lad.scale_in_price_usd) || entry * 1.15, color: "#a78bfa" },
-      { key: "trim1", label: "Trim 1 +35%", price: num(lad.trim1_price_usd) || entry * 1.35, color: "#10b981" },
-    ];
-    return lv.filter(l => l.price && l.price > 0);
-  }
-
-  function renderCandleChart(mint, pair) {
-    const wrap = $("candle-chart-wrap");
-    const hud = $("candle-hud");
-    const tf = state.chartTf;
-    const title = $("candle-title");
-    if (title) title.textContent = "Live " + tf + " Candles + VWAP";
-    document.querySelectorAll("[data-chart-tf]").forEach(b => b.classList.toggle("active", b.dataset.chartTf === tf));
-
-    const bs = state.botState || {};
-    const pairAddress = (pair && pair.pairAddress) || ((state.dexPairs.get(mint) || {}).pairAddress) || null;
-    let cached = pairAddress ? state.candleFetchCache.get(chartKey(pairAddress, tf)) : null;
-    if (!cached) {
-      // pair unknown yet: look for any cached entry for this tf fetched earlier via resolved pair
-      for (const [k, v] of state.candleFetchCache.entries()) {
-        if (k.startsWith("mint:" + mint + "|") && k.endsWith("|" + tf)) { cached = v; break; }
-      }
-    }
-    let candles = cached && cached.status === "ok" ? cached.candles : [];
-    let vwap = cached ? num(cached.vwap) : null;
-
-    if (candles.length < 2 && tf === "1m") {
-      const pre = (bs.candles_by_mint || {})[mint];
-      if (pre && Array.isArray(pre.candles) && pre.candles.length >= 3) {
-        candles = pre.candles;
-        vwap = num(pre.vwap);
-      }
-    }
-    const stale = !cached || Date.now() - (cached.at || 0) >= CHART_TTL_MS;
-    if (stale) fetchChartCandles(mint, pair, tf, false);
-
-    if (candles.length < 2) {
-      if (cached && cached.status === "empty") { showNoCandlesNote(mint, tf); return; }
-      hud.textContent = "Loading " + tf + " candles...";
-      wrap.dataset.tf = tf;
-      wrap.dataset.mint = mint;
-      wrap.dataset.bars = "0";
-      wrap.innerHTML = '<div style="padding:18px;text-align:center;color:#94a3b8;font-size:12px;">Loading live ' + esc(tf) + ' candles...</div>';
-      const lg0 = $("chart-levels-legend");
-      if (lg0) lg0.innerHTML = "";
-      return;
-    }
-
-    const W = 520, H = 220, padL = 8, padR = 70, padT = 14, padB = 34;
-    const chartH = H - padT - padB;
-    const volH = 26;
-    const priceH = chartH - volH - 6;
-
-    let minP = Infinity, maxP = -Infinity, maxV = 0;
-    for (const c of candles) {
-      if (c[3] < minP) minP = c[3];
-      if (c[2] > maxP) maxP = c[2];
-      if (c[5] > maxV) maxV = c[5];
-    }
-    if (vwap != null) { minP = Math.min(minP, vwap); maxP = Math.max(maxP, vwap); }
-
-    // Position levels: include those inside or near (within 12% of span) the visible range.
-    const levels = positionLevels(mint);
-    const span0 = (maxP - minP) || maxP * 0.02 || 1e-12;
-    const drawn = [];
-    const offscreen = [];
-    for (const l of levels) {
-      if (l.price >= minP - span0 * 0.12 && l.price <= maxP + span0 * 0.12) {
-        drawn.push(l);
-        minP = Math.min(minP, l.price);
-        maxP = Math.max(maxP, l.price);
-      } else {
-        offscreen.push(l);
-      }
-    }
-    const padP = (maxP - minP) * 0.08 || maxP * 0.02 || 1e-9;
-    minP = Math.max(minP - padP, minP > 0 ? minP * 0.5 : 0); maxP += padP;
-
-    const n = candles.length;
-    const stepX = (W - padL - padR) / n;
-    const bodyW = Math.max(3, Math.min(12, stepX * 0.64));
-    const yOf = (p) => padT + (1 - (p - minP) / (maxP - minP)) * priceH;
-
-    const svgParts = [];
-    for (let g = 0; g <= 3; g++) {
-      const py = padT + (g / 3) * priceH;
-      const pv = maxP - (g / 3) * (maxP - minP);
-      svgParts.push('<line x1="' + padL + '" y1="' + py.toFixed(1) + '" x2="' + (W - padR) + '" y2="' + py.toFixed(1) + '" stroke="rgba(148,163,184,0.1)" stroke-width="1"/>');
-      svgParts.push('<text x="' + (W - padR + 4) + '" y="' + (py + 3).toFixed(1) + '" fill="#64748b" font-size="9" font-family="JetBrains Mono">' + fmtPrice(pv).replace("$", "") + '</text>');
-    }
-
-    if (vwap != null) {
-      const vy = yOf(vwap);
-      svgParts.push('<line x1="' + padL + '" y1="' + vy.toFixed(1) + '" x2="' + (W - padR) + '" y2="' + vy.toFixed(1) + '" stroke="#f59e0b" stroke-dasharray="4,3" stroke-width="1.3"/>');
-      svgParts.push('<text x="' + (padL + 3) + '" y="' + (vy - 3).toFixed(1) + '" fill="#fcd34d" font-size="8.5" font-family="JetBrains Mono">VWAP ' + fmtPrice(vwap).replace("$", "") + '</text>');
-    }
-
-    candles.forEach((c, idx) => {
-      const [ts, o, h, l, cl, v] = c;
-      const cx = padL + idx * stepX + stepX / 2;
-      const up = cl >= o;
-      const col = up ? "#10b981" : "#f43f5e";
-      const yH = yOf(h), yL = yOf(l), yO = yOf(o), yC = yOf(cl);
-      const top = Math.min(yO, yC), bh = Math.max(1.5, Math.abs(yC - yO));
-      const vh = maxV > 0 ? Math.max(1, (v / maxV) * volH) : 1;
-      const vy = H - padB - vh;
-      svgParts.push('<rect x="' + (cx - bodyW / 2).toFixed(1) + '" y="' + vy.toFixed(1) + '" width="' + bodyW.toFixed(1) + '" height="' + vh.toFixed(1) + '" fill="' + (up ? "rgba(16,185,129,0.26)" : "rgba(244,63,94,0.26)") + '"/>');
-      svgParts.push('<line x1="' + cx.toFixed(1) + '" y1="' + yH.toFixed(1) + '" x2="' + cx.toFixed(1) + '" y2="' + yL.toFixed(1) + '" stroke="' + col + '" stroke-width="1.2"/>');
-      svgParts.push('<rect x="' + (cx - bodyW / 2).toFixed(1) + '" y="' + top.toFixed(1) + '" width="' + bodyW.toFixed(1) + '" height="' + bh.toFixed(1) + '" rx="1" fill="' + col + '"/>');
-      svgParts.push('<rect class="c-hit" data-idx="' + idx + '" x="' + (padL + idx * stepX).toFixed(1) + '" y="' + padT + '" width="' + stepX.toFixed(1) + '" height="' + (H - padT - padB) + '" fill="transparent" style="cursor:crosshair"/>');
-    });
-
-    // Labeled horizontal position levels
-    const usedY = [];
-    drawn.sort((a, b) => b.price - a.price).forEach(l => {
-      const ly = yOf(l.price);
-      svgParts.push('<line class="lvl-' + l.key + '" x1="' + padL + '" y1="' + ly.toFixed(1) + '" x2="' + (W - padR) + '" y2="' + ly.toFixed(1) + '" stroke="' + l.color + '" stroke-width="1.2" stroke-dasharray="6,3" opacity="0.95"/>');
-      let labelY = ly;
-      while (usedY.some(y => Math.abs(y - labelY) < 11)) labelY += 11;
-      usedY.push(labelY);
-      svgParts.push('<rect x="' + (W - padR + 2) + '" y="' + (labelY - 6).toFixed(1) + '" width="66" height="12" rx="3" fill="' + l.color + '" opacity="0.9"/>');
-      svgParts.push('<text x="' + (W - padR + 5) + '" y="' + (labelY + 3).toFixed(1) + '" fill="#04121f" font-size="8" font-weight="700" font-family="JetBrains Mono">' + esc(l.label) + '</text>');
-    });
-
-    const fmtT = (ts) => {
-      const d = new Date(ts * 1000);
-      return tf === "1h" ? PT_SHORT.format(d) : PT_HM.format(d);
-    };
-    [0, Math.floor(n / 2), n - 1].forEach(i => {
-      const cx = padL + i * stepX + stepX / 2;
-      svgParts.push('<text x="' + cx.toFixed(1) + '" y="' + (H - 8) + '" text-anchor="middle" fill="#64748b" font-size="9" font-family="JetBrains Mono">' + fmtT(candles[i][0]) + '</text>');
-    });
-
-    const last = candles[n - 1];
-    hud.textContent = tf + " · " + n + " bars · Last O:" + fmtPrice(last[1]) + " H:" + fmtPrice(last[2]) + " L:" + fmtPrice(last[3]) + " C:" + fmtPrice(last[4]) + (vwap ? " · VWAP:" + fmtPrice(vwap) : "");
-    wrap.dataset.tf = tf;
-    wrap.dataset.mint = mint;
-    wrap.dataset.bars = String(n);
-    wrap.dataset.firstTs = String(candles[0][0]);
-    wrap.dataset.lastTs = String(last[0]);
-    wrap.innerHTML = '<svg viewBox="0 0 ' + W + ' ' + H + '" width="100%" height="100%">' + svgParts.join("") + '</svg>';
-
-    const lg = $("chart-levels-legend");
-    if (lg) {
-      lg.innerHTML = levels.length
-        ? levels.map(l => '<span class="lvl-chip" style="color:' + l.color + '">' + esc(l.label) + ' ' + fmtPrice(l.price) + (offscreen.includes(l) ? ' <span style="opacity:.7">(off chart)</span>' : '') + '</span>').join("")
-        : '';
-    }
-
-    wrap.querySelectorAll(".c-hit").forEach(el => {
-      el.addEventListener("mouseenter", () => {
-        const c = candles[Number(el.dataset.idx)];
-        if (!c) return;
-        hud.textContent = tf + " · " + PT_SHORT.format(new Date(c[0] * 1000)) + " PT · O:" + fmtPrice(c[1]) + " H:" + fmtPrice(c[2]) + " L:" + fmtPrice(c[3]) + " C:" + fmtPrice(c[4]) + " · Vol:" + fmtUsd(c[5], false);
-      });
-    });
+    const link = $("ext-live-link");
+    if (link) link.href = src.open(mint, pa);
+    const setBlk = (k, href) => { const el = document.querySelector('[data-blk="' + k + '"]'); if (el) el.href = href; };
+    setBlk("pump", "https://pump.fun/coin/" + encodeURIComponent(mint));
+    setBlk("gmgn", "https://gmgn.ai/sol/token/" + encodeURIComponent(mint));
+    setBlk("bubble", "https://v2.bubblemaps.io/map?chain=solana&address=" + encodeURIComponent(mint));
+    const t = $("ext-live-title");
+    if (t) t.textContent = "External Live Views · " + src.label;
   }
 
   function renderHolderBubbleMap(holders, dec, rad) {
@@ -1540,14 +1288,15 @@
         renderFeed();
       });
     });
-    $("toggle-dex-chart").addEventListener("click", () => {
-      state.dexChartOpen = !state.dexChartOpen;
-      renderInspector();
-    });
-    document.querySelectorAll("[data-chart-tf]").forEach(btn => {
+    document.querySelectorAll("[data-chart-type]").forEach(btn => {
       btn.addEventListener("click", () => {
-        state.chartTf = btn.dataset.chartTf;
-        document.querySelectorAll("[data-chart-tf]").forEach(b => b.classList.toggle("active", b === btn));
+        state.chartType = btn.dataset.chartType;
+        if (state.selectedMint) renderInspector();
+      });
+    });
+    document.querySelectorAll("[data-chart-trades]").forEach(btn => {
+      btn.addEventListener("click", () => {
+        state.showTrades = btn.dataset.chartTrades === "1";
         if (state.selectedMint) renderInspector();
       });
     });
@@ -1575,12 +1324,6 @@
     tickClock();
     setInterval(tickClock, 1000);
     setInterval(() => fetchBotState(false), GIST_INTERVAL_MS);
-    // Refresh the active chart timeframe every 15s.
-    setInterval(() => {
-      if (!state.selectedMint || !state.botState) return;
-      const pair = state.dexPairs.get(state.selectedMint) || null;
-      fetchChartCandles(state.selectedMint, pair, state.chartTf, true);
-    }, CHART_TTL_MS);
   }
 
   bindEvents();
