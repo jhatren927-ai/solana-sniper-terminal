@@ -155,3 +155,61 @@ button { font: inherit; color: inherit; }
   .chart-box { height: 360px; }
   .tbl th, .tbl td { padding: 7px 9px; }
 }
+
+/* Trade ledger */
+.ledger-head { flex-wrap: wrap; }
+.pills { display: flex; gap: 6px; }
+.pill { border: 1px solid var(--line); background: var(--panel-2); border-radius: 999px; padding: 4px 12px; font-size: 12px; font-weight: 600; color: var(--muted); cursor: pointer; white-space: nowrap; display: inline-flex; align-items: center; gap: 6px; }
+.pill:hover { border-color: #34405a; color: var(--text); }
+.pill.active { border-color: var(--blue); color: #fff; background: rgba(90, 162, 255, 0.16); }
+.pill.active .count { color: #cfe2ff; background: rgba(90, 162, 255, 0.22); }
+.side-badge { display: inline-block; min-width: 42px; text-align: center; font-size: 11px; font-weight: 700; letter-spacing: 0.3px; border-radius: 5px; padding: 1px 7px; border: 1px solid var(--line); }
+.side-buy { color: var(--green); border-color: rgba(47, 209, 139, 0.4); background: rgba(47, 209, 139, 0.08); }
+.side-sell { color: var(--red); border-color: rgba(255, 93, 108, 0.4); background: rgba(255, 93, 108, 0.08); }
+#ledger-tx td:first-child { text-align: right; }
+
+/* Compact empty open positions */
+#open-table.compact thead { display: none; }
+.tbl td.empty-line { text-align: left !important; padding: 10px 14px !important; }
+#positions.is-empty .hint { display: none; }
+
+@media (max-width: 640px) {
+  .stats { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; }
+  .stat dt { font-size: 10px; }
+  .stat dd { font-size: 12px; }
+  .ledger-head { gap: 8px; }
+  .pill { padding: 4px 9px; }
+  .tbl td.empty-line { padding: 9px 10px !important; }
+}
+
+/* Phone: ledger rows become compact stacked cards so P&L is visible without sideways scrolling */
+@media (max-width: 640px) {
+  #trade-ledger .tbl, #trade-ledger .tbl tbody { display: block; width: 100%; }
+  #trade-ledger .tbl thead { display: none; }
+  #trade-ledger .tbl td { border-bottom: 0; padding: 0; white-space: nowrap; }
+  #trade-ledger .tbl tr.clickable { cursor: pointer; }
+  #trade-ledger .tbl tbody tr { border-bottom: 1px solid var(--line); padding: 8px 10px; }
+  #trade-ledger .tbl tbody tr:last-child { border-bottom: 0; }
+  #trade-ledger .tbl td.empty { display: block; }
+
+  #ledger-closed tbody tr:not(:has(td.empty)) { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 10px; align-items: baseline; }
+  #ledger-closed .c-coin { grid-column: 1; grid-row: 1; }
+  #ledger-closed .c-coin .coin-sub { display: inline; margin-left: 6px; }
+  #ledger-closed .c-pnl { grid-column: 2; grid-row: 1 / span 2; align-self: center; }
+  #ledger-closed .c-strategy { grid-column: 1; grid-row: 2; color: var(--muted); font-size: 11px; }
+  #ledger-closed .c-prices { grid-column: 1; grid-row: 3; text-align: left; font-variant-numeric: tabular-nums; }
+  #ledger-closed .c-size { grid-column: 2; grid-row: 3; color: var(--muted); font-size: 11px; }
+  #ledger-closed .c-size::before { content: "Size "; }
+  #ledger-closed .c-reason { grid-column: 1; grid-row: 4; color: var(--muted); font-size: 11px; }
+  #ledger-closed .c-time { grid-column: 2; grid-row: 4; color: var(--muted); font-size: 11px; }
+
+  #ledger-tx tbody tr:not(:has(td.empty)) { display: grid; grid-template-columns: auto auto minmax(0, 1fr) auto; gap: 2px 8px; align-items: center; }
+  #ledger-tx .x-time { grid-column: 1; grid-row: 1; text-align: left; font-size: 12px; }
+  #ledger-tx .x-side { grid-column: 2; grid-row: 1; }
+  #ledger-tx .x-coin { grid-column: 3; grid-row: 1; }
+  #ledger-tx .x-coin .coin-sub { display: inline; margin-left: 5px; }
+  #ledger-tx .x-pnl { grid-column: 4; grid-row: 1; font-weight: 700; }
+  #ledger-tx .x-reason { grid-column: 1 / span 3; grid-row: 2; color: var(--muted); font-size: 11px; }
+  #ledger-tx .x-amount { grid-column: 4; grid-row: 2; font-size: 12px; }
+  #ledger-tx .x-price, #ledger-tx .x-fee { display: none; }
+}

@@ -34,7 +34,13 @@
     distribution_scale_out: "Scaled out",
     rug_exit: "Liquidity drop exit",
     liquidity_pull: "Liquidity drop exit",
-    manual_close: "Manual exit",
+    manual_close: "Manual close",
+    zero_buyer_interest: "Zero buyer interest",
+    exit_plan_trim1: "Trim 1",
+    exit_plan_scalp_trim: "Trim 1",
+    exit_plan_trim2: "Trim 2",
+    exit_plan_breakeven_floor: "Breakeven stop",
+    breakeven_stop: "Breakeven stop",
     structure_collapse: "Chart collapsed",
     structure_breakdown: "Structure broke down",
     weak_top_scalp_exit: "Scalp at weak top",
@@ -61,6 +67,7 @@
     selectedMint: null,
     inspDexMint: null,
     tab: "scanner",
+    ledger: "closed",
     jupPrices: new Map(),   // mint -> { priceUsd, ts }
     dexPairs: new Map(),    // mint -> live DexScreener pair snapshot
     holders: new Map(),     // mint -> holder summary
@@ -116,7 +123,7 @@
     if (!iso) return "--";
     const d = new Date(iso);
     if (Number.isNaN(d.getTime())) return "--";
-    return (withSec ? PT_TIME : PT_SHORT).format(d) + " PST";
+    return (withSec ? PT_TIME : PT_SHORT).format(d) + " PT";
   }
   function exitLabel(raw) {
     const k = String(raw || "closed").toLowerCase().trim();
@@ -406,6 +413,13 @@
     r.textContent = fmtUsd(realized, true);
     r.className = "num " + (realized > 0 ? "pos" : realized < 0 ? "neg" : "");
     $("mode-badge").textContent = bs.mode === "LIVE" ? "Live" : "Paper";
+    const wr = $("kpi-winrate");
+    if (wr) {
+      const wins = num(bs.wins) || 0;
+      const losses = num(bs.losses) || 0;
+      const rate = num(bs.win_rate_pct);
+      wr.textContent = (wins + losses) ? wins + "W–" + losses + "L (" + (rate != null ? rate : (wins / (wins + losses) * 100)).toFixed(1) + "%)" : "--";
+    }
 
     const updatedMs = bs.updated_at ? new Date(bs.updated_at).getTime() : Date.now();
     const age = Math.max(0, Math.round((Date.now() - updatedMs) / 1000));
@@ -448,10 +462,17 @@
     if (!tbody) return;
     const opens = openPositions();
     $("open-count").textContent = String(opens.length);
+    const table = $("open-table");
+    const panel = $("positions");
     if (!opens.length) {
-      tbody.innerHTML = '<tr><td colspan="9" class="empty">No open positions.</td></tr>';
+      const cash = state.botState ? num(state.botState.cash_usd) : null;
+      if (table) table.classList.add("compact");
+      if (panel) panel.classList.add("is-empty");
+      tbody.innerHTML = '<tr><td colspan="9" class="empty empty-line">No open positions' + (cash != null ? " — " + fmtUsd(cash) + " cash ready" : "") + "</td></tr>";
       return;
     }
+    if (table) table.classList.remove("compact");
+    if (panel) panel.classList.remove("is-empty");
     tbody.innerHTML = opens.map((p) => {
       const pnl = positionPnl(p);
       const plan = exitPlan(p);
@@ -551,27 +572,122 @@
     }).join("");
   }
 
+  const STRATEGY_MAP = {
+    early_read: "Early Read",
+    confirmed_chart: "Confirmed Chart",
+    manual: "Manual",
+    core: "Core",
+    pullback: "Pullback",
+    runner: "Runner",
+    scalp: "Scalp",
+  };
+  function strategyLabel(c) {
+    const k = String(c.strategy || c.sleeve || "").toLowerCase();
+    if (!k) return "--";
+    return STRATEGY_MAP[k] || k.replace(/_/g, " ").replace(/\b\w/g, (ch) => ch.toUpperCase());
+  }
+
+  function closedTrades() {
+    const rows = state.botState && state.botState.closed_trades;
+    return Array.isArray(rows) ? rows.slice().sort((a, b) => new Date(b.exit_time || 0) - new Date(a.exit_time || 0)) : [];
+  }
+
   function renderClosed() {
     const tbody = $("closed-tbody");
     if (!tbody || !state.botState) return;
-    const closed = (state.botState.closed_trades || []).slice().sort((a, b) => new Date(b.exit_time || 0) - new Date(a.exit_time || 0));
+    const closed = closedTrades();
     $("closed-count").textContent = String(closed.length);
     if (!closed.length) {
-      tbody.innerHTML = '<tr><td colspan="6" class="empty">No closed trades yet.</td></tr>';
+      tbody.innerHTML = '<tr><td colspan="7" class="empty">No closed trades yet.</td></tr>';
       return;
     }
     tbody.innerHTML = closed.map((c) => {
       const pnl = num(c.realized_pnl_usd) || 0;
       const cls = pnl > 0 ? "pos" : pnl < 0 ? "neg" : "";
       return '<tr class="clickable ' + (c.mint === state.selectedMint ? "selected" : "") + '" data-mint="' + esc(c.mint) + '">' +
-        '<td><span class="coin">' + esc(c.symbol || shortMint(c.mint)) + "</span></td>" +
-        '<td class="num">' + fmtUsd(c.total_cost_usd) + "</td>" +
-        '<td class="num">' + fmtPrice(c.entry_price_usd) + " → " + fmtPrice(c.exit_price_usd) + "</td>" +
-        '<td class="num"><div class="pnl ' + cls + '"><span>' + fmtUsd(pnl, true) + "</span><small>" + fmtPct(c.realized_pnl_pct) + "</small></div></td>" +
-        "<td>" + esc(exitLabel(c.exit_reason)) + "</td>" +
-        '<td class="num">' + esc(pst(c.exit_time)) + "</td>" +
+        '<td class="c-coin"><span class="coin">' + esc(c.symbol || shortMint(c.mint)) + '</span><span class="coin-sub">#' + esc(c.id) + "</span></td>" +
+        '<td class="c-strategy">' + esc(strategyLabel(c)) + "</td>" +
+        '<td class="num c-prices">' + fmtPrice(c.entry_price_usd) + " → " + fmtPrice(c.exit_price_usd) + "</td>" +
+        '<td class="num c-size">' + fmtUsd(c.total_cost_usd) + "</td>" +
+        '<td class="num c-pnl"><div class="pnl ' + cls + '"><span>' + fmtUsd(pnl, true) + "</span><small>" + fmtPct(c.realized_pnl_pct) + "</small></div></td>" +
+        '<td class="c-reason">' + esc(exitLabel(c.exit_reason)) + "</td>" +
+        '<td class="num c-time">' + esc(pst(c.exit_time, true)) + "</td>" +
         "</tr>";
     }).join("");
+  }
+
+  // ---------- TX / execution history ----------
+  function executions() {
+    const bs = state.botState || {};
+    if (Array.isArray(bs.recent_executions)) {
+      return bs.recent_executions.slice().sort((a, b) => (new Date(b.timestamp || 0) - new Date(a.timestamp || 0)) || ((num(b.id) || 0) - (num(a.id) || 0)));
+    }
+    return [];
+  }
+
+  function execTime(e) {
+    if (e.timestamp) return pst(e.timestamp, true);
+    return e.timestamp_pt ? String(e.timestamp_pt) : "--";
+  }
+
+  function renderExecutions() {
+    const tbody = $("tx-tbody");
+    if (!tbody || !state.botState) return;
+    const rows = executions();
+    $("tx-count").textContent = String(rows.length);
+    if (!rows.length) {
+      tbody.innerHTML = '<tr><td colspan="8" class="empty">No executions recorded yet.</td></tr>';
+      return;
+    }
+    tbody.innerHTML = rows.map((e) => {
+      const side = String(e.side || "").toUpperCase();
+      const isSell = side === "SELL";
+      const pnl = num(e.realized_pnl_usd);
+      const cls = pnl > 0 ? "pos" : pnl < 0 ? "neg" : "";
+      return '<tr class="clickable ' + (e.mint === state.selectedMint ? "selected" : "") + '" data-mint="' + esc(e.mint) + '">' +
+        '<td class="num x-time">' + esc(execTime(e)) + "</td>" +
+        '<td class="x-side"><span class="side-badge ' + (isSell ? "side-sell" : "side-buy") + '">' + esc(side || "--") + "</span></td>" +
+        '<td class="x-coin"><span class="coin">' + esc(e.symbol || shortMint(e.mint)) + '</span>' + (e.position_id != null ? '<span class="coin-sub">#' + esc(e.position_id) + "</span>" : "") + "</td>" +
+        '<td class="num x-price">' + fmtPrice(e.price_usd) + "</td>" +
+        '<td class="num x-amount">' + (e.amount_usd != null ? fmtUsd(e.amount_usd) : "--") + "</td>" +
+        '<td class="num x-fee">' + (e.fee_usd != null ? fmtUsd(e.fee_usd) : "--") + "</td>" +
+        '<td class="x-reason">' + esc(e.reason || "--") + "</td>" +
+        '<td class="num x-pnl ' + (isSell ? cls : "") + '">' + (isSell && pnl != null ? fmtUsd(pnl, true) : '<span class="muted">--</span>') + "</td>" +
+        "</tr>";
+    }).join("");
+  }
+
+  function setLedger(name) {
+    state.ledger = name === "tx" ? "tx" : "closed";
+    document.querySelectorAll(".pill[data-ledger]").forEach((b) => {
+      const on = b.dataset.ledger === state.ledger;
+      b.classList.toggle("active", on);
+      b.setAttribute("aria-selected", on ? "true" : "false");
+    });
+    $("ledger-closed").hidden = state.ledger !== "closed";
+    $("ledger-tx").hidden = state.ledger !== "tx";
+  }
+
+  // ---------- review queue ----------
+  function renderReview() {
+    const tbody = $("review-tbody");
+    if (!tbody || !state.botState) return;
+    const rows = Array.isArray(state.botState.review_queue) ? state.botState.review_queue.filter((r) => r && r.mint) : [];
+    $("review-count").textContent = String(rows.length);
+    if (!rows.length) {
+      tbody.innerHTML = '<tr><td colspan="7" class="empty">No borderline setups waiting for your call right now.</td></tr>';
+      return;
+    }
+    tbody.innerHTML = rows.map((r) =>
+      '<tr class="clickable ' + (r.mint === state.selectedMint ? "selected" : "") + '" data-mint="' + esc(r.mint) + '">' +
+        '<td><span class="coin">' + esc(r.symbol || shortMint(r.mint)) + '</span><span class="coin-sub">' + esc(shortMint(r.mint)) + "</span></td>" +
+        '<td class="num">' + fmtUsd(r.mcap_usd) + "</td>" +
+        '<td class="num">' + fmtUsd(r.liquidity_usd) + "</td>" +
+        "<td>" + esc(r.helius_flow || "--") + "</td>" +
+        '<td class="num">' + (r.avg_trade_usd != null ? fmtUsd(r.avg_trade_usd) : "--") + "</td>" +
+        '<td class="reason">' + esc(clean(r.why_borderline || "Borderline")) + "</td>" +
+        '<td class="num">' + esc(pst(r.updated_at)) + "</td>" +
+        "</tr>").join("");
   }
 
   // ---------- inspector ----------
@@ -675,7 +791,9 @@
     renderPositions();
     renderScanner();
     renderSkips();
+    renderReview();
     renderClosed();
+    renderExecutions();
     loadHolders(mint);
     if (!state.dexPairs.has(mint)) fetchDexPairs([mint]).then(() => { renderSide(); renderPicker(); $("insp-symbol").textContent = symbolFor(mint); });
     fetchJupiterPrices();
@@ -687,7 +805,9 @@
     renderInspector();
     renderScanner();
     renderSkips();
+    renderReview();
     renderClosed();
+    renderExecutions();
   }
 
   function setTab(name) {
@@ -697,11 +817,12 @@
       b.classList.toggle("active", on);
       b.setAttribute("aria-selected", on ? "true" : "false");
     });
-    ["scanner", "closed", "skips"].forEach((t) => { $("tab-" + t).hidden = t !== name; });
+    ["scanner", "review", "skips"].forEach((t) => { $("tab-" + t).hidden = t !== name; });
   }
 
   function bind() {
     document.querySelectorAll(".tab").forEach((b) => b.addEventListener("click", () => setTab(b.dataset.tab)));
+    document.querySelectorAll(".pill[data-ledger]").forEach((b) => b.addEventListener("click", () => setLedger(b.dataset.ledger)));
     document.addEventListener("click", (e) => {
       const el = e.target.closest("[data-mint]");
       if (!el || e.target.closest("a")) return;

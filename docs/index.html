@@ -11,7 +11,7 @@
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" type="image/svg+xml" href="./icon.svg" />
   <link rel="apple-touch-icon" href="./apple-touch-icon.png" />
-  <link rel="stylesheet" href="./styles.css?v=20261226e" />
+  <link rel="stylesheet" href="./styles.css?v=20261226f" />
 </head>
 <body>
   <!-- 1. COMPACT TOP BAR -->
@@ -26,6 +26,7 @@
       <div class="stat"><dt>Cash</dt><dd class="num" id="kpi-cash">--</dd></div>
       <div class="stat"><dt>Unrealized</dt><dd class="num" id="kpi-unrealized">--</dd></div>
       <div class="stat"><dt>Realized</dt><dd class="num" id="kpi-realized">--</dd></div>
+      <div class="stat"><dt>Win Rate</dt><dd class="num" id="kpi-winrate">--</dd></div>
     </dl>
     <div class="sync num" id="sync-text">Connecting…</div>
   </header>
@@ -59,7 +60,59 @@
       </div>
     </section>
 
-    <!-- 3. LIVE COIN INSPECTOR -->
+
+    <!-- 3. TRADE LEDGER: closed trades + every individual fill -->
+    <section class="panel" id="trade-ledger" aria-label="Trade ledger">
+      <div class="panel-head ledger-head">
+        <h2>Trade Ledger</h2>
+        <div class="pills" role="tablist" aria-label="Ledger view">
+          <button class="pill active" role="tab" data-ledger="closed" aria-selected="true">Closed Trades <span class="count num" id="closed-count">0</span></button>
+          <button class="pill" role="tab" data-ledger="tx" aria-selected="false">TX History <span class="count num" id="tx-count">0</span></button>
+        </div>
+        <span class="hint" id="ledger-hint">Click a row to inspect</span>
+      </div>
+
+      <div class="ledger-body" id="ledger-closed" role="tabpanel">
+        <div class="table-wrap">
+          <table class="tbl">
+            <thead>
+              <tr>
+                <th class="c-coin">Coin</th>
+                <th class="c-strategy">Strategy</th>
+                <th class="num c-prices">Entry → Exit</th>
+                <th class="num c-size">Size</th>
+                <th class="num c-pnl">Realized P&amp;L</th>
+                <th class="c-reason">Exit Reason</th>
+                <th class="num c-time">Exit Time (PT)</th>
+              </tr>
+            </thead>
+            <tbody id="closed-tbody"><tr><td colspan="7" class="empty">Loading closed trades…</td></tr></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="ledger-body" id="ledger-tx" role="tabpanel" hidden>
+        <div class="table-wrap">
+          <table class="tbl">
+            <thead>
+              <tr>
+                <th class="num x-time">Time (PT)</th>
+                <th class="x-side">Side</th>
+                <th class="x-coin">Coin</th>
+                <th class="num x-price">Price</th>
+                <th class="num x-amount">Amount</th>
+                <th class="num x-fee">Fee</th>
+                <th class="x-reason">Reason</th>
+                <th class="num x-pnl">Realized P&amp;L</th>
+              </tr>
+            </thead>
+            <tbody id="tx-tbody"><tr><td colspan="8" class="empty">Loading executions…</td></tr></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- 4. LIVE COIN INSPECTOR -->
     <section class="panel" id="coin-inspector" aria-label="Live coin inspector">
       <div class="panel-head insp-head">
         <h2>Inspector <span class="insp-sym" id="insp-symbol"></span></h2>
@@ -81,12 +134,12 @@
       </div>
     </section>
 
-    <!-- 4. TABBED BOTTOM PANEL -->
-    <section class="panel" id="bottom-panel" aria-label="Scanner, closed trades, and skips">
+    <!-- 5. SCANNER PANEL -->
+    <section class="panel" id="bottom-panel" aria-label="Scanner, review queue, and skips">
       <div class="panel-head tabs-head">
         <div class="tabs" role="tablist">
           <button class="tab active" role="tab" data-tab="scanner" aria-selected="true">Active Scanner <span class="count num" id="scanner-count">0</span></button>
-          <button class="tab" role="tab" data-tab="closed" aria-selected="false">Closed Trades <span class="count num" id="closed-count">0</span></button>
+          <button class="tab" role="tab" data-tab="review" aria-selected="false">Review Queue (Ask Justin) <span class="count num" id="review-count">0</span></button>
           <button class="tab" role="tab" data-tab="skips" aria-selected="false">Recent Skips <span class="count num" id="skips-count">0</span></button>
         </div>
       </div>
@@ -110,20 +163,21 @@
         </div>
       </div>
 
-      <div class="tab-body" id="tab-closed" role="tabpanel" hidden>
+      <div class="tab-body" id="tab-review" role="tabpanel" hidden>
         <div class="table-wrap">
           <table class="tbl">
             <thead>
               <tr>
                 <th>Coin</th>
-                <th class="num">Size</th>
-                <th class="num">Entry → Exit</th>
-                <th class="num">P&amp;L</th>
-                <th>Exit Reason</th>
-                <th class="num">Closed (PST)</th>
+                <th class="num">Market Cap</th>
+                <th class="num">Liquidity</th>
+                <th>Flow</th>
+                <th class="num">Avg Trade</th>
+                <th>Why Borderline</th>
+                <th class="num">Seen (PT)</th>
               </tr>
             </thead>
-            <tbody id="closed-tbody"><tr><td colspan="6" class="empty">Loading closed trades…</td></tr></tbody>
+            <tbody id="review-tbody"><tr><td colspan="7" class="empty">Loading review queue…</td></tr></tbody>
           </table>
         </div>
       </div>
@@ -139,7 +193,7 @@
                 <th class="num">5m Vol</th>
                 <th class="num">5m Δ%</th>
                 <th>5m Flow</th>
-                <th class="num">Seen (PST)</th>
+                <th class="num">Seen (PT)</th>
               </tr>
             </thead>
             <tbody id="skips-tbody"><tr><td colspan="7" class="empty">Loading skips…</td></tr></tbody>
@@ -150,6 +204,6 @@
   </main>
 
   <div id="toast" class="toast" hidden></div>
-  <script src="./app.js?v=20261226e"></script>
+  <script src="./app.js?v=20261226f"></script>
 </body>
 </html>
