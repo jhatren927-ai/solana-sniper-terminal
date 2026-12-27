@@ -11,26 +11,31 @@
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" type="image/svg+xml" href="./icon.svg" />
   <link rel="apple-touch-icon" href="./apple-touch-icon.png" />
-  <link rel="stylesheet" href="./styles.css?v=20261226i" />
+  <link rel="stylesheet" href="./styles.css?v=20261226j" />
 </head>
 <body>
-  <!-- 1. COMPACT TOP BAR -->
+  <!-- TOP: brand + compact performance & analytics strip -->
   <header class="topbar">
     <div class="brand">
-      <span class="dot" id="sync-dot" title="Live sync status"></span>
       <span class="brand-name">Solana Sniper</span>
       <span class="mode" id="mode-badge">Paper</span>
       <span class="mode approval-pill" id="approval-pill" hidden>Approval Mode: ON</span>
       <span class="mode source-pill" id="source-pill">Pump.fun + DexScreener + Helius</span>
     </div>
-    <dl class="stats">
+    <dl class="stats" aria-label="Performance and analytics">
       <div class="stat"><dt>Equity</dt><dd class="num" id="kpi-equity">--</dd></div>
-      <div class="stat"><dt>Cash</dt><dd class="num" id="kpi-cash">--</dd></div>
-      <div class="stat"><dt>Unrealized</dt><dd class="num" id="kpi-unrealized">--</dd></div>
-      <div class="stat"><dt>Realized</dt><dd class="num" id="kpi-realized">--</dd></div>
+      <div class="stat"><dt>Paper Cash</dt><dd class="num" id="kpi-cash">--</dd></div>
+      <div class="stat"><dt>Total P&amp;L</dt><dd class="num" id="kpi-total">--</dd><dd class="sub num" id="kpi-total-split"></dd></div>
       <div class="stat"><dt>Win Rate</dt><dd class="num" id="kpi-winrate">--</dd></div>
+      <div class="stat"><dt>Profit Factor</dt><dd class="num" id="kpi-pf">--</dd></div>
+      <div class="stat"><dt>Avg Win / Loss</dt><dd class="num" id="kpi-avg">--</dd></div>
+      <div class="stat"><dt>Max Drawdown</dt><dd class="num" id="kpi-dd">--</dd></div>
     </dl>
-    <div class="sync num" id="sync-text">Connecting…</div>
+    <div class="status-pill" id="status-pill" title="Bot sync status">
+      <span class="dot" id="sync-dot"></span>
+      <span id="status-label">Syncing</span>
+      <span class="sync num" id="sync-text">Connecting…</span>
+    </div>
   </header>
 
   <main class="page">
@@ -43,178 +48,140 @@
       <div class="approval-list" id="approval-list"></div>
     </section>
 
-    <!-- 2. OPEN POSITIONS + EXIT PLAN -->
-    <section class="panel" id="positions" aria-label="Open positions and exit plan">
-      <div class="panel-head">
-        <h2>Open Positions <span class="count num" id="open-count">0</span></h2>
-        <span class="hint">Click a row to inspect</span>
-      </div>
-      <div class="table-wrap">
-        <table class="tbl" id="open-table">
-          <thead>
-            <tr>
-              <th>Coin</th>
-              <th class="num">Entry</th>
-              <th class="num">Live Price</th>
-              <th class="num">Size</th>
-              <th class="num">P&amp;L</th>
-              <th>Exit Mode</th>
-              <th class="num">Invalidation</th>
-              <th class="num">Trim 1</th>
-              <th class="num">Trim 2</th>
-            </tr>
-          </thead>
-          <tbody id="open-tbody">
-            <tr><td colspan="9" class="empty">Loading positions…</td></tr>
-          </tbody>
-        </table>
-      </div>
-    </section>
+    <div class="workspace">
+      <!-- LEFT: open positions + live chart inspector -->
+      <div class="col col-left">
+        <section class="panel" id="positions" aria-label="Open positions">
+          <div class="panel-head">
+            <h2>Open Positions <span class="count num" id="open-count">0</span></h2>
+            <span class="hint">Playbook: +15% add · +35% Trim 1 · +80% Trim 2 · 15% runner trail</span>
+          </div>
+          <div class="pos-list" id="pos-list"><div class="empty empty-line">Loading positions…</div></div>
+        </section>
 
-
-    <!-- 3. TRADE LEDGER: closed trades + every individual fill -->
-    <section class="panel" id="trade-ledger" aria-label="Trade ledger">
-      <div class="panel-head ledger-head">
-        <h2>Trade Ledger</h2>
-        <div class="pills" role="tablist" aria-label="Ledger view">
-          <button class="pill active" role="tab" data-ledger="closed" aria-selected="true">Closed Trades <span class="count num" id="closed-count">0</span></button>
-          <button class="pill" role="tab" data-ledger="tx" aria-selected="false">TX History <span class="count num" id="tx-count">0</span></button>
-        </div>
-        <span class="hint" id="ledger-hint">Click a row to inspect</span>
+        <section class="panel" id="coin-inspector" aria-label="Live coin inspector and chart">
+          <div class="panel-head insp-head">
+            <h2>Chart Inspector <span class="insp-sym" id="insp-symbol"></span><span class="venue" id="insp-venue"></span></h2>
+            <div class="insp-links" id="insp-links"></div>
+            <form class="mint-form" id="mint-form" autocomplete="off">
+              <input class="mint-input" id="mint-input" type="text" spellcheck="false" placeholder="Paste mint or DexScreener link" aria-label="Paste mint or DexScreener link" />
+              <button class="btn" type="submit">Inspect</button>
+            </form>
+          </div>
+          <div class="insp-metrics num" id="insp-metrics"><span class="muted">Select a coin from your positions or the radar.</span></div>
+          <div class="insp-notes" id="insp-notes"></div>
+          <div class="chart-box">
+            <iframe id="insp-dex-iframe" class="dex-iframe" title="DexScreener live chart" loading="lazy" allow="clipboard-write" hidden></iframe>
+            <div class="empty chart-empty" id="insp-dex-empty">Select a coin to load its chart.</div>
+          </div>
+        </section>
       </div>
 
-      <div class="ledger-body" id="ledger-closed" role="tabpanel">
-        <div class="table-wrap">
-          <table class="tbl">
-            <thead>
-              <tr>
-                <th class="c-coin">Coin</th>
-                <th class="c-strategy">Strategy</th>
-                <th class="num c-prices">Entry → Exit</th>
-                <th class="num c-size">Size</th>
-                <th class="num c-pnl">Realized P&amp;L</th>
-                <th class="c-reason">Exit Reason</th>
-                <th class="num c-time">Exit Time (PT)</th>
-              </tr>
-            </thead>
-            <tbody id="closed-tbody"><tr><td colspan="7" class="empty">Loading closed trades…</td></tr></tbody>
-          </table>
-        </div>
-      </div>
+      <!-- RIGHT: clean radar + tabbed history -->
+      <div class="col col-right">
+        <section class="panel" id="radar" aria-label="Clean radar">
+          <div class="panel-head">
+            <h2>Clean Radar <span class="count num" id="scanner-count">0</span></h2>
+            <span class="hint">Click a header to sort · click a row to chart it</span>
+          </div>
+          <div class="radar-sort-mobile" aria-label="Sort radar">
+            <span>Sort</span>
+            <button type="button" data-sort="vol">5m Vol</button>
+            <button type="button" data-sort="ratio">B/S</button>
+            <button type="button" data-sort="chg5m">5m</button>
+            <button type="button" data-sort="chg1h">1h</button>
+            <button type="button" data-sort="mcap">MCap</button>
+            <button type="button" data-sort="liq">Liq</button>
+          </div>
+          <div class="table-wrap">
+            <table class="tbl radar-tbl" id="radar-table">
+              <thead>
+                <tr>
+                  <th data-sort="symbol" class="sortable">Coin</th>
+                  <th class="num"><button type="button" class="sortable" data-sort="mcap">MCap</button> <span class="th-sep">/</span> <button type="button" class="sortable" data-sort="liq">Liq</button></th>
+                  <th class="num tf-head"><button type="button" class="sortable" data-sort="chg5m">5m</button><span class="th-sep">/</span><button type="button" class="sortable" data-sort="chg1h">1h</button><span class="th-sep">/</span><span>6h</span><span class="th-sep">/</span><span>24h</span></th>
+                  <th class="num"><button type="button" class="sortable" data-sort="vol">5m Vol</button> <span class="th-sep">/</span> <span>Vol/Liq</span></th>
+                  <th><button type="button" class="sortable" data-sort="ratio">Live Flow</button> <span class="th-sep">/</span> <span>B/S</span></th>
+                  <th>Status / Structure</th>
+                </tr>
+              </thead>
+              <tbody id="scanner-tbody"><tr><td colspan="6" class="empty">Loading clean radar…</td></tr></tbody>
+            </table>
+          </div>
+        </section>
 
-      <div class="ledger-body" id="ledger-tx" role="tabpanel" hidden>
-        <div class="table-wrap">
-          <table class="tbl">
-            <thead>
-              <tr>
-                <th class="num x-time">Time (PT)</th>
-                <th class="x-side">Side</th>
-                <th class="x-coin">Coin</th>
-                <th class="num x-price">Price</th>
-                <th class="num x-amount">Amount</th>
-                <th class="num x-fee">Fee</th>
-                <th class="x-reason">Reason</th>
-                <th class="num x-pnl">Realized P&amp;L</th>
-              </tr>
-            </thead>
-            <tbody id="tx-tbody"><tr><td colspan="8" class="empty">Loading executions…</td></tr></tbody>
-          </table>
-        </div>
-      </div>
-    </section>
+        <section class="panel" id="history" aria-label="Closed trades, transaction history, and skipped setups">
+          <div class="panel-head tabs-head">
+            <div class="tabs" role="tablist">
+              <button class="tab active" role="tab" data-hist="closed" aria-selected="true">Closed Trades <span class="count num" id="closed-count">0</span></button>
+              <button class="tab" role="tab" data-hist="tx" aria-selected="false">TX History <span class="count num" id="tx-count">0</span></button>
+              <button class="tab" role="tab" data-hist="skips" aria-selected="false">Skipped Setups <span class="count num" id="skips-count">0</span></button>
+            </div>
+          </div>
 
-    <!-- 4. LIVE COIN INSPECTOR -->
-    <section class="panel" id="coin-inspector" aria-label="Live coin inspector">
-      <div class="panel-head insp-head">
-        <h2>Inspector <span class="insp-sym" id="insp-symbol"></span></h2>
-        <div class="picker" id="insp-pills" role="group" aria-label="Quick coin picker"></div>
-        <form class="mint-form" id="mint-form" autocomplete="off">
-          <input class="mint-input" id="mint-input" type="text" spellcheck="false" placeholder="Paste mint or DexScreener link" aria-label="Paste mint or DexScreener link" />
-          <button class="btn" type="submit">Inspect</button>
-        </form>
-      </div>
-      <div class="insp-grid">
-        <div class="chart-box">
-          <iframe id="insp-dex-iframe" class="dex-iframe" title="DexScreener live chart" loading="lazy" allow="clipboard-write"></iframe>
-          <div class="empty chart-empty" id="insp-dex-empty">Select a coin to load its chart.</div>
-          <a class="chart-link" id="insp-dex-open" href="#" target="_blank" rel="noopener">Open on DexScreener ↗</a>
-        </div>
-        <aside class="side" id="insp-side" aria-label="Distribution and Pump.fun">
-          <div class="empty">Select a coin.</div>
-        </aside>
-      </div>
-    </section>
+          <div class="tab-body" id="hist-closed" role="tabpanel">
+            <div class="table-wrap">
+              <table class="tbl hist-tbl">
+                <thead>
+                  <tr>
+                    <th>Coin</th>
+                    <th class="num">Entry → Exit</th>
+                    <th class="num">Size</th>
+                    <th class="num">P&amp;L</th>
+                    <th class="num">Hold</th>
+                    <th>Exit Reason</th>
+                    <th class="num">Exit (PT)</th>
+                  </tr>
+                </thead>
+                <tbody id="closed-tbody"><tr><td colspan="7" class="empty">Loading closed trades…</td></tr></tbody>
+              </table>
+            </div>
+          </div>
 
-    <!-- 5. SCANNER PANEL -->
-    <section class="panel" id="bottom-panel" aria-label="Clean radar, review queue, and filtered skips">
-      <div class="panel-head tabs-head">
-        <div class="tabs" role="tablist">
-          <button class="tab active" role="tab" data-tab="scanner" aria-selected="true">Clean Radar <span class="count num" id="scanner-count">0</span></button>
-          <button class="tab" role="tab" data-tab="review" aria-selected="false">Review Queue (Ask Justin) <span class="count num" id="review-count">0</span></button>
-          <button class="tab" role="tab" data-tab="skips" aria-selected="false">Skipped Setups <span class="count num" id="skips-count">0</span></button>
-        </div>
-      </div>
+          <div class="tab-body" id="hist-tx" role="tabpanel" hidden>
+            <div class="table-wrap">
+              <table class="tbl hist-tbl">
+                <thead>
+                  <tr>
+                    <th class="num">Time (PT)</th>
+                    <th>Side</th>
+                    <th>Coin</th>
+                    <th class="num">Price</th>
+                    <th class="num">Amount</th>
+                    <th class="num">Fee</th>
+                    <th>Reason</th>
+                    <th class="num">Realized P&amp;L</th>
+                  </tr>
+                </thead>
+                <tbody id="tx-tbody"><tr><td colspan="8" class="empty">Loading executions…</td></tr></tbody>
+              </table>
+            </div>
+          </div>
 
-      <div class="tab-body" id="tab-scanner" role="tabpanel">
-        <div class="table-wrap">
-          <table class="tbl">
-            <thead>
-              <tr>
-                <th>Coin</th>
-                <th class="num">Market Cap</th>
-                <th class="num">Liquidity</th>
-                <th class="num">5m Vol</th>
-                <th class="num">5m Δ%</th>
-                <th>5m Flow</th>
-                <th>Bot</th>
-              </tr>
-            </thead>
-            <tbody id="scanner-tbody"><tr><td colspan="7" class="empty">Loading clean radar…</td></tr></tbody>
-          </table>
-        </div>
+          <div class="tab-body" id="hist-skips" role="tabpanel" hidden>
+            <div class="table-wrap">
+              <table class="tbl hist-tbl">
+                <thead>
+                  <tr>
+                    <th>Coin</th>
+                    <th>Skip Reason</th>
+                    <th class="num">MCap</th>
+                    <th class="num">5m Vol</th>
+                    <th class="num">5m</th>
+                    <th>Live Flow</th>
+                    <th class="num">Seen (PT)</th>
+                  </tr>
+                </thead>
+                <tbody id="skips-tbody"><tr><td colspan="7" class="empty">Loading skips…</td></tr></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
       </div>
-
-      <div class="tab-body" id="tab-review" role="tabpanel" hidden>
-        <div class="table-wrap">
-          <table class="tbl">
-            <thead>
-              <tr>
-                <th>Coin</th>
-                <th class="num">Market Cap</th>
-                <th class="num">Liquidity</th>
-                <th>Flow</th>
-                <th class="num">Avg Trade</th>
-                <th>Why Borderline</th>
-                <th class="num">Seen (PT)</th>
-              </tr>
-            </thead>
-            <tbody id="review-tbody"><tr><td colspan="7" class="empty">Loading review queue…</td></tr></tbody>
-          </table>
-        </div>
-      </div>
-
-      <div class="tab-body" id="tab-skips" role="tabpanel" hidden>
-        <div class="table-wrap">
-          <table class="tbl">
-            <thead>
-              <tr>
-                <th>Coin</th>
-                <th>Skip Reason</th>
-                <th class="num">Market Cap</th>
-                <th class="num">5m Vol</th>
-                <th class="num">5m Δ%</th>
-                <th>5m Flow</th>
-                <th class="num">Seen (PT)</th>
-              </tr>
-            </thead>
-            <tbody id="skips-tbody"><tr><td colspan="8" class="empty">Loading skips…</td></tr></tbody>
-          </table>
-        </div>
-      </div>
-    </section>
+    </div>
   </main>
 
   <div id="toast" class="toast" hidden></div>
-  <script src="./app.js?v=20261226i"></script>
+  <script src="./app.js?v=20261226j"></script>
 </body>
 </html>
