@@ -1,0 +1,640 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#060911" />
+  <meta name="robots" content="noindex" />
+  <title>New Pump.fun Launches · SolanaBot</title>
+  <link rel="icon" type="image/svg+xml" href="./icon.svg" />
+  <style>
+    :root {
+      --bg: #060911; --card: #0c1322; --card2: #10192c; --border: #1c2940; --border2: #2a3b5c;
+      --text: #e6edf7; --muted: #8b9bb8; --accent: #38bdf8; --green: #34d399; --red: #f87171;
+      --amber: #fbbf24; --purple: #a78bfa;
+    }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; padding: 0; background: var(--bg); color: var(--text);
+      font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; font-size: 14px; }
+    a { color: var(--accent); text-decoration: none; }
+    .mono { font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace; }
+    header.top { position: sticky; top: 0; z-index: 20; background: rgba(6, 9, 17, 0.94); backdrop-filter: blur(8px);
+      border-bottom: 1px solid var(--border); padding: 10px 14px; }
+    .top-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+    .brand { display: flex; align-items: center; gap: 10px; margin-right: auto; }
+    .mark { width: 32px; height: 32px; border-radius: 9px; display: grid; place-items: center; font-weight: 700;
+      background: linear-gradient(135deg, #0ea5e9, #6366f1); color: #fff; }
+    h1 { font-size: 16px; margin: 0; font-weight: 700; }
+    .sub { color: var(--muted); font-size: 12px; margin-top: 2px; }
+    .pill { display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; border-radius: 999px; font-size: 12px;
+      font-weight: 600; border: 1px solid var(--border); background: var(--card); white-space: nowrap; }
+    .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--green); box-shadow: 0 0 8px var(--green); }
+    .dot.stale { background: var(--amber); box-shadow: none; }
+    .dot.err { background: var(--red); box-shadow: none; }
+    button, select, input[type=number] { font: inherit; color: var(--text); background: var(--card2); border: 1px solid var(--border2);
+      border-radius: 8px; padding: 6px 10px; }
+    button { cursor: pointer; font-weight: 600; }
+    button:hover { border-color: var(--accent); }
+    .back { font-size: 12px; padding: 6px 10px; border: 1px solid var(--border2); border-radius: 8px; background: var(--card2); }
+    .filters { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 10px; }
+    .filters label { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted);
+      background: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: 4px 8px; }
+    .filters input[type=number] { width: 84px; padding: 4px 6px; }
+    .filters select { padding: 4px 6px; }
+    .toggle { cursor: pointer; user-select: none; }
+    .toggle input { accent-color: var(--accent); width: 16px; height: 16px; }
+    .toggle.on { border-color: var(--accent) !important; color: #bae6fd !important; background: rgba(56,189,248,.12) !important; }
+    main { padding: 12px 14px 40px; max-width: 1400px; margin: 0 auto; }
+    .status { display: flex; gap: 12px; flex-wrap: wrap; color: var(--muted); font-size: 12px; margin: 2px 0 10px; }
+    .status b { color: var(--text); }
+    .note { color: var(--muted); font-size: 11.5px; margin-top: 18px; line-height: 1.5; }
+    .list { display: grid; gap: 8px; }
+    .row { display: grid; grid-template-columns: 44px minmax(180px, 1.6fr) repeat(6, minmax(78px, 1fr)) minmax(150px, 1.2fr);
+      gap: 10px; align-items: center; background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 10px; }
+    .row.fresh { border-color: rgba(52, 211, 153, 0.45); }
+    .row.head { background: transparent; border: none; padding: 0 10px; color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .04em; }
+    .img { width: 44px; height: 44px; border-radius: 10px; object-fit: cover; background: var(--card2); border: 1px solid var(--border); }
+    .img.ph { display: grid; place-items: center; font-weight: 700; color: var(--muted); font-size: 15px; }
+    .nm { font-weight: 700; font-size: 14px; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+    .nm .name { color: var(--muted); font-weight: 500; font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 220px; }
+    .tags { display: flex; gap: 5px; flex-wrap: wrap; margin-top: 4px; }
+    .tag { font-size: 10.5px; font-weight: 600; padding: 2px 6px; border-radius: 6px; border: 1px solid var(--border2); color: var(--muted); white-space: nowrap; }
+    .tag.pre { color: #bae6fd; border-color: rgba(56,189,248,.4); background: rgba(56,189,248,.1); }
+    .tag.mig { color: #ddd6fe; border-color: rgba(167,139,250,.45); background: rgba(167,139,250,.12); }
+    .tag.clone { color: #fecaca; border-color: rgba(248,113,113,.45); background: rgba(248,113,113,.1); }
+    .tag.orig { color: #a7f3d0; border-color: rgba(52,211,153,.45); background: rgba(52,211,153,.1); }
+    .tag.new { color: #052e1a; background: var(--green); border-color: var(--green); }
+    .k { color: var(--muted); font-size: 10.5px; text-transform: uppercase; letter-spacing: .04em; }
+    .v { font-weight: 600; font-size: 13.5px; margin-top: 2px; white-space: nowrap; }
+    .v small { color: var(--muted); font-weight: 500; }
+    .buy { color: var(--green); } .sell { color: var(--red); }
+    .links { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+    .links a, .links button { font-size: 11.5px; padding: 4px 7px; border-radius: 7px; border: 1px solid var(--border2); background: var(--card2); color: var(--text); }
+    .links a.soc { color: #bae6fd; }
+    .mint { font-size: 11px; color: var(--muted); margin-top: 5px; }
+    .empty { text-align: center; color: var(--muted); padding: 40px 10px; border: 1px dashed var(--border2); border-radius: 12px; }
+    .bar { height: 4px; border-radius: 3px; background: var(--border); overflow: hidden; display: flex; min-width: 60px; margin-top: 4px; }
+    .bar i { display: block; height: 100%; }
+    .toast { position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%); background: #0f1d33; border: 1px solid var(--accent);
+      padding: 8px 14px; border-radius: 10px; font-size: 13px; opacity: 0; transition: opacity .2s; pointer-events: none; z-index: 50; }
+    .toast.show { opacity: 1; }
+    @media (max-width: 980px) {
+      .row.head { display: none; }
+      .row { grid-template-columns: 44px repeat(6, minmax(0, 1fr)); gap: 8px 6px; }
+      .row .ident { grid-column: 2 / 8; }
+      .row > .img, .row > .ph { grid-column: 1; grid-row: 1; }
+      .cell { grid-column: span 2; min-width: 0; }
+      .cell .k { display: block; }
+      .cell .v { font-size: 13px; }
+      .row .links-cell { grid-column: 1 / 8; }
+      .nm .name { max-width: 150px; }
+    }
+    @media (min-width: 981px) { .cell .k { display: none; } }
+  </style>
+</head>
+<body>
+  <header class="top">
+    <div class="top-row">
+      <div class="brand">
+        <div class="mark">S</div>
+        <div>
+          <h1>New Pump.fun Launches</h1>
+          <div class="sub" id="updated">Loading live launches…</div>
+        </div>
+      </div>
+      <span class="pill"><span class="dot" id="live-dot"></span><span id="countdown">Live</span></span>
+      <a class="back" href="./">← Terminal</a>
+      <button id="refresh-btn" type="button">↻ Refresh</button>
+    </div>
+    <div class="filters">
+      <label>Min mcap $<input id="f-mcap" type="number" min="0" step="1000" inputmode="numeric" placeholder="0" /></label>
+      <label>Min 5m vol $<input id="f-vol" type="number" min="0" step="100" inputmode="numeric" placeholder="0" /></label>
+      <label class="toggle" id="l-socials"><input id="f-socials" type="checkbox" /> Has socials</label>
+      <label class="toggle" id="l-dups"><input id="f-dups" type="checkbox" /> Hide duplicate tickers</label>
+      <label>Show
+        <select id="f-status">
+          <option value="all">All</option>
+          <option value="pre">Pre-graduation only</option>
+          <option value="mig">Migrated only</option>
+        </select>
+      </label>
+      <label>Sort
+        <select id="f-sort">
+          <option value="new">Newest first</option>
+          <option value="mcap">Market cap</option>
+          <option value="vol5">5m volume</option>
+          <option value="holders">Holders</option>
+        </select>
+      </label>
+      <label>Window
+        <select id="f-window">
+          <option value="30">Last 30m</option>
+          <option value="60" selected>Last 1h</option>
+          <option value="180">Last 3h</option>
+          <option value="0">All kept</option>
+        </select>
+      </label>
+    </div>
+  </header>
+  <main>
+    <div class="status" id="status"></div>
+    <div class="list" id="list"><div class="empty">Loading new Pump.fun launches…</div></div>
+    <div class="note">
+      Live data straight from public sources in your browser: GeckoTerminal new Solana pools (launch list, 5m/1h volume, buys vs sells, liquidity),
+      Jupiter token data (market cap, holders, socials, images, graduation), DexScreener as a backup. Sources can lag the chain by up to about a minute.
+      The page keeps launches it has seen while open (saved in this browser for up to 3 hours), so the list grows the longer it stays open.
+      Duplicate-ticker flags compare against launches this page has seen, plus Jupiter's record of how many coins each creator wallet has launched.
+      Nothing here is a safety check or a buy signal. No wallet connection, view only.
+    </div>
+  </main>
+  <div class="toast" id="toast"></div>
+
+<script>
+(function () {
+  "use strict";
+  var REFRESH_MS = 20000;
+  var KEEP_MS = 3 * 3600 * 1000;
+  var STORE_KEY = "pumpLaunchesV1";
+  var FILTER_KEY = "pumpLaunchesFiltersV1";
+  var GT = "https://api.geckoterminal.com/api/v2/networks/solana/new_pools?include=base_token&page=";
+  var JUP = "https://lite-api.jup.ag/tokens/v2/search?query=";
+  var DS = "https://api.dexscreener.com/tokens/v1/solana/";
+
+  var coins = {};          // mint -> record
+  var migratedSeen = {};   // mint -> dex label seen creating a pumpswap/raydium pool
+  var firstLoad = true;
+  var lastUpdated = 0;
+  var newestLaunch = 0;
+  var lastError = "";
+  var nextAt = 0;
+  var busy = false;
+  var cycle = 0;
+  var deepDone = false;
+
+  var $ = function (id) { return document.getElementById(id); };
+
+  function loadStore() {
+    try {
+      var raw = localStorage.getItem(STORE_KEY);
+      if (!raw) return;
+      var obj = JSON.parse(raw);
+      var cut = Date.now() - KEEP_MS;
+      Object.keys(obj.coins || {}).forEach(function (m) {
+        var c = obj.coins[m];
+        if (c && c.created && c.created > cut) { c.isNew = false; coins[m] = c; }
+      });
+      migratedSeen = obj.migrated || {};
+    } catch (e) {}
+  }
+  function saveStore() {
+    try { localStorage.setItem(STORE_KEY, JSON.stringify({ coins: coins, migrated: migratedSeen })); } catch (e) {}
+  }
+  function loadFilters() {
+    try {
+      var f = JSON.parse(localStorage.getItem(FILTER_KEY) || "{}");
+      if (f.mcap != null) $("f-mcap").value = f.mcap;
+      if (f.vol != null) $("f-vol").value = f.vol;
+      $("f-socials").checked = !!f.socials;
+      $("f-dups").checked = !!f.dups;
+      if (f.status) $("f-status").value = f.status;
+      if (f.sort) $("f-sort").value = f.sort;
+      if (f.window != null) $("f-window").value = f.window;
+    } catch (e) {}
+  }
+  function saveFilters() {
+    try {
+      localStorage.setItem(FILTER_KEY, JSON.stringify({
+        mcap: $("f-mcap").value, vol: $("f-vol").value, socials: $("f-socials").checked, dups: $("f-dups").checked,
+        status: $("f-status").value, sort: $("f-sort").value, window: $("f-window").value
+      }));
+    } catch (e) {}
+  }
+
+  function num(x) { var n = typeof x === "string" ? parseFloat(x) : x; return (typeof n === "number" && isFinite(n)) ? n : null; }
+  function getJSON(url) {
+    return fetch(url, { cache: "no-store" }).then(function (r) {
+      if (!r.ok) throw new Error("HTTP " + r.status);
+      return r.json();
+    });
+  }
+  function chunk(arr, n) { var out = []; for (var i = 0; i < arr.length; i += n) out.push(arr.slice(i, i + n)); return out; }
+
+  function upsert(mint, patch) {
+    var c = coins[mint] || { mint: mint, firstSeen: Date.now() };
+    Object.keys(patch).forEach(function (k) { if (patch[k] !== undefined && patch[k] !== null) c[k] = patch[k]; });
+    coins[mint] = c;
+    return c;
+  }
+
+  function ingestGecko(pages) {
+    var mints = [];
+    pages.forEach(function (d) {
+      if (!d || !d.data) return;
+      var tok = {};
+      (d.included || []).forEach(function (inc) { if (inc.type === "token") tok[inc.id] = inc.attributes; });
+      d.data.forEach(function (p) {
+        var a = p.attributes || {};
+        var dex = (((p.relationships || {}).dex || {}).data || {}).id || "";
+        var baseId = ((((p.relationships || {}).base_token || {}).data || {}).id) || "";
+        var mint = baseId.replace(/^solana_/, "");
+        if (!mint) return;
+        var t = tok[baseId] || {};
+        var created = Date.parse(a.pool_created_at);
+        if (dex === "pump-fun") {
+          var prev = coins[mint];
+          var isNew = !prev && !firstLoad;
+          var c = upsert(mint, {
+            symbol: t.symbol || (a.name || "").split(" / ")[0],
+            name: t.name,
+            created: created || undefined,
+            pool: a.address,
+            gMcap: num(a.market_cap_usd) != null ? num(a.market_cap_usd) : num(a.fdv_usd),
+            gLiq: num(a.reserve_in_usd),
+            vol5: a.volume_usd ? num(a.volume_usd.m5) : null,
+            vol1h: a.volume_usd ? num(a.volume_usd.h1) : null,
+            buys5: a.transactions && a.transactions.m5 ? a.transactions.m5.buys : null,
+            sells5: a.transactions && a.transactions.m5 ? a.transactions.m5.sells : null,
+            buyers5: a.transactions && a.transactions.m5 ? a.transactions.m5.buyers : null,
+            sellers5: a.transactions && a.transactions.m5 ? a.transactions.m5.sellers : null,
+            buys1h: a.transactions && a.transactions.h1 ? a.transactions.h1.buys : null,
+            sells1h: a.transactions && a.transactions.h1 ? a.transactions.h1.sells : null,
+            chg5: a.price_change_percentage ? num(a.price_change_percentage.m5) : null,
+            gtAt: Date.now()
+          });
+          if (isNew) c.isNew = true;
+          if (!t.symbol && !c.symbol) c.symbol = "?";
+          mints.push(mint);
+        } else if (dex === "pumpswap" || dex.indexOf("raydium") === 0) {
+          migratedSeen[mint] = dex === "pumpswap" ? "PumpSwap" : "Raydium";
+          if (coins[mint]) mints.push(mint);
+        }
+      });
+    });
+    return mints;
+  }
+
+  function ingestJupRecent(list) {
+    if (!Array.isArray(list)) return [];
+    var out = [];
+    list.forEach(function (t) {
+      if (t.launchpad !== "pump.fun" || !t.id) return;
+      var prev = coins[t.id];
+      var c = upsert(t.id, { created: Date.parse(t.createdAt) || undefined });
+      if (!prev && !firstLoad) c.isNew = true;
+      applyJup(t);
+      out.push(t.id);
+    });
+    return out;
+  }
+
+  function applyJup(t) {
+    var c = coins[t.id];
+    if (!c) return;
+    if (t.symbol) c.symbol = t.symbol;
+    if (t.name) c.name = t.name;
+    if (t.icon) c.image = t.icon;
+    if (t.launchpad) c.launchpad = t.launchpad;
+    var mc = num(t.mcap); if (mc == null) mc = num(t.fdv);
+    if (mc != null) c.jMcap = mc;
+    if (num(t.liquidity) != null) c.jLiq = num(t.liquidity);
+    if (t.holderCount != null) c.holders = t.holderCount;
+    if (t.twitter) c.twitter = t.twitter;
+    if (t.telegram) c.telegram = t.telegram;
+    if (t.website) c.website = t.website;
+    if (t.graduatedAt || t.graduatedPool) c.graduated = true;
+    if (t.audit && t.audit.devMints != null) c.devMints = t.audit.devMints;
+    if (t.createdAt && !c.created) c.created = Date.parse(t.createdAt);
+    function st(s, pfx) {
+      if (!s) return;
+      var b = num(s.buyVolume) || 0, sv = num(s.sellVolume) || 0;
+      if (s.buyVolume != null || s.sellVolume != null) c["jVol" + pfx] = b + sv;
+      if (s.numBuys != null) c["jBuys" + pfx] = s.numBuys;
+      if (s.numSells != null) c["jSells" + pfx] = s.numSells;
+    }
+    st(t.stats5m, "5"); st(t.stats1h, "1h");
+    c.jupAt = Date.now();
+  }
+
+  function applyDS(p) {
+    var mint = p.baseToken && p.baseToken.address;
+    var c = coins[mint];
+    if (!c) return;
+    if (!c.symbol && p.baseToken.symbol) c.symbol = p.baseToken.symbol;
+    if (!c.name && p.baseToken.name) c.name = p.baseToken.name;
+    var mc = num(p.marketCap); if (mc == null) mc = num(p.fdv);
+    if (mc != null && c.dsMcap == null) c.dsMcap = mc;
+    if (p.liquidity && num(p.liquidity.usd) != null && c.dsLiq == null) c.dsLiq = num(p.liquidity.usd);
+    if (p.info) {
+      if (!c.image && p.info.imageUrl) c.image = p.info.imageUrl;
+      (p.info.socials || []).forEach(function (s) {
+        if (s.type === "twitter" && !c.twitter) c.twitter = s.url;
+        if (s.type === "telegram" && !c.telegram) c.telegram = s.url;
+      });
+      if (!c.website && p.info.websites && p.info.websites[0]) c.website = p.info.websites[0].url;
+    }
+    if (p.dexId === "pumpswap" || (p.dexId || "").indexOf("raydium") === 0) {
+      c.migratedDex = p.dexId === "pumpswap" ? "PumpSwap" : "Raydium";
+    }
+    if (p.volume && c.vol5 == null && c.jVol5 == null) {
+      c.vol5 = num(p.volume.m5); c.vol1h = num(p.volume.h1);
+      if (p.txns) {
+        if (p.txns.m5) { c.buys5 = p.txns.m5.buys; c.sells5 = p.txns.m5.sells; }
+        if (p.txns.h1) { c.buys1h = p.txns.h1.buys; c.sells1h = p.txns.h1.sells; }
+      }
+    }
+  }
+
+  function enrichJup(mints) {
+    var jobs = chunk(mints, 100).map(function (part) {
+      return getJSON(JUP + part.join(",")).then(function (list) {
+        (list || []).forEach(applyJup);
+      }).catch(function () {});
+    });
+    return Promise.all(jobs);
+  }
+  function enrichDS(mints) {
+    var jobs = chunk(mints, 30).map(function (part) {
+      return getJSON(DS + part.join(",")).then(function (list) {
+        (list || []).forEach(applyDS);
+      }).catch(function () {});
+    });
+    return Promise.all(jobs);
+  }
+
+  function sleep(ms) { return new Promise(function (res) { setTimeout(res, ms); }); }
+
+  // GeckoTerminal rate-limits bursts (and the 429 has no CORS header), so fetch pages one at a time with a gap.
+  function fetchGeckoPages(pages) {
+    var out = [], ok = 0, errs = [];
+    var chain = Promise.resolve();
+    pages.forEach(function (p, i) {
+      chain = chain.then(function () { return i ? sleep(700) : null; }).then(function () {
+        return getJSON(GT + p).then(function (d) { ok++; out.push(d); }).catch(function (e) {
+          errs.push(e.message);
+          return sleep(1500).then(function () {
+            return getJSON(GT + p).then(function (d) { ok++; out.push(d); }).catch(function (e2) { errs.push(e2.message); });
+          });
+        });
+      });
+    });
+    return chain.then(function () { return { pages: out, ok: ok, errs: errs }; });
+  }
+
+  function refresh() {
+    if (busy) return Promise.resolve();
+    busy = true;
+    cycle++;
+    var pages = firstLoad || !deepDone ? [1,2,3,4,5,6,7,8] : (cycle % 3 === 0 ? [1,2,3,4,5] : [1,2,3]);
+    var geckoOK = 0;
+    var jupRecent = getJSON("https://lite-api.jup.ag/tokens/v2/recent").catch(function () { return null; });
+    return Promise.all([fetchGeckoPages(pages), jupRecent]).then(function (res) {
+      var g = res[0];
+      geckoOK = g.ok;
+      var found = ingestGecko(g.pages);
+      var recent = ingestJupRecent(res[1]);
+      if (pages.length === 8 && geckoOK >= 5) deepDone = true;
+      if (geckoOK === 0 && !recent.length) throw new Error(g.errs[0] || "no data");
+      var cut = Date.now() - KEEP_MS;
+      Object.keys(coins).forEach(function (m) { if (!coins[m].created || coins[m].created < cut) delete coins[m]; });
+      var now = Date.now();
+      var list = Object.keys(coins).filter(function (m) { return coins[m].created > now - KEEP_MS; });
+      list.sort(function (a, b) { return (coins[a].jupAt || 0) - (coins[b].jupAt || 0); });
+      var need = list.filter(function (m) { return !coins[m].jupAt || now - coins[m].jupAt > 40000; });
+      need = need.slice(0, 300);
+      var dsNeed = list.filter(function (m) { var c = coins[m]; return !c.dsTried && (!c.jupAt || !c.image); }).slice(0, 90);
+      dsNeed.forEach(function (m) { coins[m].dsTried = true; });
+      return Promise.all([enrichJup(need), enrichDS(dsNeed)]).then(function () {
+        lastError = geckoOK === 0 ? "GeckoTerminal not responding, showing Jupiter feed" : (geckoOK < Math.min(3, pages.length) ? "Some launch pages were rate-limited; retrying next cycle" : "");
+      });
+    }).then(function () {
+      lastUpdated = Date.now();
+      firstLoad = false;
+      saveStore();
+    }).catch(function (e) {
+      lastError = "Update failed (" + e.message + "), retrying";
+    }).then(function () {
+      busy = false;
+      nextAt = Date.now() + REFRESH_MS;
+      render();
+    });
+  }
+
+  // ---------- helpers for display ----------
+  function usd(n) {
+    if (n == null || !isFinite(n)) return "—";
+    var a = Math.abs(n);
+    if (a >= 1e9) return "$" + (n / 1e9).toFixed(2) + "B";
+    if (a >= 1e6) return "$" + (n / 1e6).toFixed(2) + "M";
+    if (a >= 1e3) return "$" + (n / 1e3).toFixed(1) + "K";
+    if (a >= 100) return "$" + n.toFixed(0);
+    return "$" + n.toFixed(a >= 1 ? 1 : 2);
+  }
+  function age(ms) {
+    var s = Math.max(0, Math.round(ms / 1000));
+    if (s < 60) return s + "s";
+    var m = Math.floor(s / 60);
+    if (m < 60) return m + "m";
+    var h = Math.floor(m / 60);
+    if (h < 24) return h + "h " + (m % 60) + "m";
+    return Math.floor(h / 24) + "d";
+  }
+  function ptTime(t) {
+    return new Date(t).toLocaleTimeString("en-US", { timeZone: "America/Los_Angeles", hour: "numeric", minute: "2-digit", second: "2-digit" }) + " PT";
+  }
+  function esc(s) {
+    return String(s == null ? "" : s).replace(/[&<>"']/g, function (ch) {
+      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch];
+    });
+  }
+  function safeUrl(u) { return /^https?:\/\//i.test(u || "") ? u : ""; }
+  function normSym(s) { return String(s || "").replace(/^\s+|\s+$/g, "").replace(/^\$+/, "").toUpperCase(); }
+  function mcapOf(c) { return c.jMcap != null ? c.jMcap : (c.dsMcap != null ? c.dsMcap : c.gMcap); }
+  function liqOf(c) { return c.gLiq != null ? c.gLiq : (c.jLiq != null ? c.jLiq : c.dsLiq); }
+  function vol5Of(c) { return c.vol5 != null ? c.vol5 : c.jVol5; }
+  function vol1hOf(c) { return c.vol1h != null ? c.vol1h : c.jVol1h; }
+  function buys5Of(c) { return c.buys5 != null ? c.buys5 : c.jBuys5; }
+  function sells5Of(c) { return c.sells5 != null ? c.sells5 : c.jSells5; }
+  function hasSocials(c) { return !!(c.twitter || c.telegram || c.website); }
+  function isMigrated(c) { return !!(c.graduated || migratedSeen[c.mint] || c.migratedDex); }
+  function migLabel(c) {
+    var d = migratedSeen[c.mint] || c.migratedDex;
+    return d ? "Migrated to " + d : "Migrated to PumpSwap/Raydium";
+  }
+  function shortMint(m) { return m.slice(0, 4) + "…" + m.slice(-4); }
+
+  function toast(msg) {
+    var t = $("toast"); t.textContent = msg; t.classList.add("show");
+    clearTimeout(toast._t); toast._t = setTimeout(function () { t.classList.remove("show"); }, 1600);
+  }
+  function copyText(txt) {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(txt).then(function () { toast("Copied " + shortMint(txt)); }, function () { fallbackCopy(txt); });
+    } else fallbackCopy(txt);
+  }
+  function fallbackCopy(txt) {
+    var ta = document.createElement("textarea"); ta.value = txt; document.body.appendChild(ta); ta.select();
+    try { document.execCommand("copy"); toast("Copied " + shortMint(txt)); } catch (e) { toast("Copy failed"); }
+    document.body.removeChild(ta);
+  }
+
+  function render() {
+    var now = Date.now();
+    var all = Object.keys(coins).map(function (m) { return coins[m]; }).filter(function (c) { return c.launchpad !== "met-dbc" || c.mint.slice(-4) === "pump"; });
+    // duplicate tickers: earliest created among coins this page has seen
+    var groups = {};
+    all.forEach(function (c) {
+      var k = normSym(c.symbol);
+      if (!k) return;
+      (groups[k] = groups[k] || []).push(c);
+    });
+    all.forEach(function (c) {
+      var g = groups[normSym(c.symbol)] || [];
+      c.dupCount = g.length;
+      if (g.length > 1) {
+        var earliest = g.slice().sort(function (a, b) { return a.created - b.created; })[0];
+        c.dupRole = earliest.mint === c.mint ? "earliest" : "clone";
+      } else c.dupRole = null;
+    });
+
+    var win = parseInt($("f-window").value, 10) || 0;
+    var minMcap = parseFloat($("f-mcap").value) || 0;
+    var minVol = parseFloat($("f-vol").value) || 0;
+    var onlySoc = $("f-socials").checked;
+    var hideDups = $("f-dups").checked;
+    var st = $("f-status").value;
+    $("l-socials").classList.toggle("on", onlySoc);
+    $("l-dups").classList.toggle("on", hideDups);
+
+    var inWindow = all.filter(function (c) { return !win || c.created > now - win * 60000; });
+    var view = inWindow.filter(function (c) {
+      if (minMcap && !((mcapOf(c) || 0) >= minMcap)) return false;
+      if (minVol && !((vol5Of(c) || 0) >= minVol)) return false;
+      if (onlySoc && !hasSocials(c)) return false;
+      if (hideDups && c.dupRole === "clone") return false;
+      if (st === "pre" && isMigrated(c)) return false;
+      if (st === "mig" && !isMigrated(c)) return false;
+      return true;
+    });
+    var sort = $("f-sort").value;
+    view.sort(function (a, b) {
+      if (sort === "mcap") return (mcapOf(b) || 0) - (mcapOf(a) || 0);
+      if (sort === "vol5") return (vol5Of(b) || 0) - (vol5Of(a) || 0);
+      if (sort === "holders") return (b.holders || 0) - (a.holders || 0);
+      return b.created - a.created;
+    });
+
+    newestLaunch = all.reduce(function (mx, c) { return Math.max(mx, c.created || 0); }, 0);
+    $("updated").textContent = lastUpdated
+      ? "Last updated " + ptTime(lastUpdated) + (newestLaunch ? " · newest launch " + age(now - newestLaunch) + " ago" : "")
+      : (lastError || "Loading live launches…");
+    var dot = $("live-dot");
+    dot.className = "dot" + (lastError && !lastUpdated ? " err" : (lastError ? " stale" : (lastUpdated && now - lastUpdated > 90000 ? " stale" : "")));
+
+    var mig = inWindow.filter(isMigrated).length;
+    var dups = inWindow.filter(function (c) { return c.dupRole === "clone"; }).length;
+    $("status").innerHTML = "<span><b>" + view.length + "</b> shown of <b>" + inWindow.length + "</b> launches" + (win ? " in window" : " kept") + "</span>" +
+      "<span><b>" + (inWindow.length - mig) + "</b> pre-graduation · <b>" + mig + "</b> migrated</span>" +
+      "<span><b>" + dups + "</b> duplicate-ticker clones</span>" +
+      "<span>Auto-refresh every " + (REFRESH_MS / 1000) + "s</span>" +
+      (lastError ? "<span style='color:var(--amber)'>" + esc(lastError) + "</span>" : "");
+
+    var list = $("list");
+    if (!view.length) {
+      list.innerHTML = "<div class='empty'>" + (all.length ? "No launches match these filters." : "Loading new Pump.fun launches…") + "</div>";
+      return;
+    }
+    var head = "<div class='row head'><div></div><div>Coin</div><div>Mcap</div><div>5m vol</div><div>1h vol</div><div>5m buys / sells</div><div>Holders</div><div>Liquidity</div><div>Links</div></div>";
+    list.innerHTML = head + view.map(function (c) {
+      var fresh = now - c.created < 120000;
+      var sym = esc(c.symbol || "?");
+      var img = safeUrl(c.image);
+      var imgHtml = img
+        ? "<img class='img' loading='lazy' src='" + esc(img) + "' alt='' referrerpolicy='no-referrer' data-mint='" + esc(c.mint) + "' />"
+        : "<div class='img ph'>" + esc((c.symbol || "?").replace(/^\$/, "").slice(0, 2).toUpperCase()) + "</div>";
+      var tags = [];
+      if (c.isNew && now - c.firstSeen < 90000) tags.push("<span class='tag new'>NEW</span>");
+      tags.push(isMigrated(c) ? "<span class='tag mig'>" + esc(migLabel(c)) + "</span>" : "<span class='tag pre'>Pre-graduation Pump.fun launch</span>");
+      if (c.dupRole === "clone") tags.push("<span class='tag clone'>Clone · " + c.dupCount + " with this ticker</span>");
+      if (c.dupRole === "earliest") tags.push("<span class='tag orig'>Earliest of " + c.dupCount + " with this ticker</span>");
+      if (!c.dupRole && c.devMints > 20) tags.push("<span class='tag clone'>Creator launched " + c.devMints + " coins</span>");
+      var soc = [];
+      if (safeUrl(c.twitter)) soc.push("<a class='soc' target='_blank' rel='noopener noreferrer' href='" + esc(c.twitter) + "'>X</a>");
+      if (safeUrl(c.telegram)) soc.push("<a class='soc' target='_blank' rel='noopener noreferrer' href='" + esc(c.telegram) + "'>Telegram</a>");
+      if (safeUrl(c.website)) soc.push("<a class='soc' target='_blank' rel='noopener noreferrer' href='" + esc(c.website) + "'>Web</a>");
+      var b = buys5Of(c), s = sells5Of(c);
+      if (b != null && s == null) s = 0;
+      if (s != null && b == null) b = 0;
+      var tot = (b || 0) + (s || 0);
+      var bp = tot ? Math.round((b || 0) / tot * 100) : 0;
+      var b1 = c.buys1h != null ? c.buys1h : c.jBuys1h, s1 = c.sells1h != null ? c.sells1h : c.jSells1h;
+      var m = esc(c.mint);
+      return "<div class='row" + (fresh ? " fresh" : "") + "' data-mint='" + m + "'>" +
+        imgHtml +
+        "<div class='ident'><div class='nm'><span>$" + sym.replace(/^\$+/, "") + "</span><span class='name'>" + esc(c.name || "") + "</span><span class='tag' data-age='" + c.created + "'>" + age(now - c.created) + "</span></div>" +
+        "<div class='tags'>" + tags.join("") + "</div>" +
+        "<div class='mint mono'>" + esc(shortMint(c.mint)) + "</div></div>" +
+        "<div class='cell'><div class='k'>Mcap</div><div class='v'>" + usd(mcapOf(c)) + "</div></div>" +
+        "<div class='cell'><div class='k'>5m vol</div><div class='v'>" + usd(vol5Of(c)) + "</div></div>" +
+        "<div class='cell'><div class='k'>1h vol</div><div class='v'>" + usd(vol1hOf(c)) + "</div></div>" +
+        "<div class='cell'><div class='k'>5m buys / sells</div><div class='v'><span class='buy'>" + (b == null ? "—" : b) + "</span> <small>/</small> <span class='sell'>" + (s == null ? "—" : s) + "</span></div>" +
+          (tot ? "<div class='bar'><i style='width:" + bp + "%;background:var(--green)'></i><i style='width:" + (100 - bp) + "%;background:var(--red)'></i></div>" : "") +
+          (b1 != null ? "<div class='k' style='margin-top:3px'>1h " + b1 + " / " + (s1 == null ? 0 : s1) + "</div>" : "") + "</div>" +
+        "<div class='cell'><div class='k'>Holders</div><div class='v'>" + (c.holders == null ? "—" : c.holders) + "</div></div>" +
+        "<div class='cell'><div class='k'>Liquidity</div><div class='v'>" + usd(liqOf(c)) + "</div></div>" +
+        "<div class='cell links-cell'><div class='links'>" +
+          "<button type='button' data-copy='" + m + "'>Copy mint</button>" +
+          "<a target='_blank' rel='noopener noreferrer' href='https://pump.fun/coin/" + m + "'>Pump.fun</a>" +
+          "<a target='_blank' rel='noopener noreferrer' href='https://dexscreener.com/solana/" + m + "'>DexScreener</a>" +
+          "<a target='_blank' rel='noopener noreferrer' href='https://rugcheck.xyz/tokens/" + m + "'>RugCheck</a>" +
+          soc.join("") +
+        "</div></div>" +
+      "</div>";
+    }).join("");
+
+    Array.prototype.forEach.call(list.querySelectorAll("img.img"), function (im) {
+      im.addEventListener("error", function () {
+        var mint = im.getAttribute("data-mint");
+        if (!im.dataset.fallback && mint.slice(-4) === "pump") {
+          im.dataset.fallback = "1";
+          im.src = "https://images.pump.fun/coin-image/" + mint + "?variant=86x86";
+        } else {
+          var ph = document.createElement("div"); ph.className = "img ph";
+          ph.textContent = ((coins[mint] && coins[mint].symbol) || "?").replace(/^\$/, "").slice(0, 2).toUpperCase();
+          im.replaceWith(ph);
+        }
+      });
+    });
+  }
+
+  $("list").addEventListener("click", function (e) {
+    var btn = e.target.closest("[data-copy]");
+    if (btn) copyText(btn.getAttribute("data-copy"));
+  });
+  ["f-mcap", "f-vol", "f-socials", "f-dups", "f-status", "f-sort", "f-window"].forEach(function (id) {
+    $(id).addEventListener("input", function () { saveFilters(); render(); });
+    $(id).addEventListener("change", function () { saveFilters(); render(); });
+  });
+  $("refresh-btn").addEventListener("click", function () { refresh(); });
+
+  setInterval(function () {
+    var now = Date.now();
+    if (!busy && nextAt && now >= nextAt) { refresh(); return; }
+    var left = Math.max(0, Math.ceil((nextAt - now) / 1000));
+    $("countdown").textContent = busy ? "Updating…" : "Next update " + left + "s";
+    Array.prototype.forEach.call(document.querySelectorAll("[data-age]"), function (el) {
+      el.textContent = age(now - parseInt(el.getAttribute("data-age"), 10));
+    });
+    if (lastUpdated && newestLaunch) {
+      $("updated").textContent = "Last updated " + ptTime(lastUpdated) + " · newest launch " + age(now - newestLaunch) + " ago";
+    }
+  }, 1000);
+  document.addEventListener("visibilitychange", function () { if (!document.hidden && Date.now() >= nextAt) refresh(); });
+
+  loadStore();
+  loadFilters();
+  render();
+  refresh();
+})();
+</script>
+</body>
+</html>
