@@ -335,7 +335,8 @@
     if (p.dexId === "pumpswap" || (p.dexId || "").indexOf("raydium") === 0) {
       c.migratedDex = p.dexId === "pumpswap" ? "PumpSwap" : "Raydium";
     }
-    if (p.volume && c.vol5 == null && c.jVol5 == null) {
+    if (p.dexId === "pumpfun" && p.liquidity && num(p.liquidity.usd) != null && c.dsLiq == null) c.dsLiq = num(p.liquidity.usd);
+    if (p.volume && c.vol5 == null) {
       c.vol5 = num(p.volume.m5); c.vol1h = num(p.volume.h1);
       if (p.txns) {
         if (p.txns.m5) { c.buys5 = p.txns.m5.buys; c.sells5 = p.txns.m5.sells; }
@@ -368,10 +369,10 @@
     var out = [], ok = 0, errs = [];
     var chain = Promise.resolve();
     pages.forEach(function (p, i) {
-      chain = chain.then(function () { return i ? sleep(700) : null; }).then(function () {
+      chain = chain.then(function () { return i ? sleep(1300) : null; }).then(function () {
         return getJSON(GT + p).then(function (d) { ok++; out.push(d); }).catch(function (e) {
           errs.push(e.message);
-          return sleep(1500).then(function () {
+          return sleep(4000).then(function () {
             return getJSON(GT + p).then(function (d) { ok++; out.push(d); }).catch(function (e2) { errs.push(e2.message); });
           });
         });
@@ -384,7 +385,8 @@
     if (busy) return Promise.resolve();
     busy = true;
     cycle++;
-    var pages = firstLoad || !deepDone ? [1,2,3,4,5,6,7,8] : (cycle % 3 === 0 ? [1,2,3,4,5] : [1,2,3]);
+    // GeckoTerminal allows only a handful of browser calls per ~10s before it answers without CORS headers.
+    var pages = firstLoad || !deepDone ? [1,2,3,4] : (cycle % 3 === 0 ? [1,2,3] : [1,2]);
     var geckoOK = 0;
     var jupRecent = getJSON("https://lite-api.jup.ag/tokens/v2/recent").catch(function () { return null; });
     return Promise.all([fetchGeckoPages(pages), jupRecent]).then(function (res) {
@@ -392,7 +394,7 @@
       geckoOK = g.ok;
       var found = ingestGecko(g.pages);
       var recent = ingestJupRecent(res[1]);
-      if (pages.length === 8 && geckoOK >= 5) deepDone = true;
+      if (pages.length === 4 && geckoOK >= 3) deepDone = true;
       if (geckoOK === 0 && !recent.length) throw new Error(g.errs[0] || "no data");
       var cut = Date.now() - KEEP_MS;
       Object.keys(coins).forEach(function (m) { if (!coins[m].created || coins[m].created < cut) delete coins[m]; });
@@ -401,10 +403,14 @@
       list.sort(function (a, b) { return (coins[a].jupAt || 0) - (coins[b].jupAt || 0); });
       var need = list.filter(function (m) { return !coins[m].jupAt || now - coins[m].jupAt > 40000; });
       need = need.slice(0, 300);
-      var dsNeed = list.filter(function (m) { var c = coins[m]; return !c.dsTried && (!c.jupAt || !c.image); }).slice(0, 90);
-      dsNeed.forEach(function (m) { coins[m].dsTried = true; });
+      var dsNeed = list.filter(function (m) {
+        var c = coins[m];
+        if (geckoOK === 0 && now - (c.dsAt || 0) > 40000 && c.created > now - 3600000) return true;
+        return !c.dsTried && (!c.jupAt || !c.image);
+      }).sort(function (a, b) { return coins[b].created - coins[a].created; }).slice(0, 90);
+      dsNeed.forEach(function (m) { coins[m].dsTried = true; coins[m].dsAt = now; });
       return Promise.all([enrichJup(need), enrichDS(dsNeed)]).then(function () {
-        lastError = geckoOK === 0 ? "GeckoTerminal not responding, showing Jupiter feed" : (geckoOK < Math.min(3, pages.length) ? "Some launch pages were rate-limited; retrying next cycle" : "");
+        lastError = geckoOK === 0 ? "GeckoTerminal rate-limited this cycle; using Jupiter + DexScreener" : "";
       });
     }).then(function () {
       lastUpdated = Date.now();
@@ -449,7 +455,7 @@
   function safeUrl(u) { return /^https?:\/\//i.test(u || "") ? u : ""; }
   function normSym(s) { return String(s || "").replace(/^\s+|\s+$/g, "").replace(/^\$+/, "").toUpperCase(); }
   function mcapOf(c) { return c.jMcap != null ? c.jMcap : (c.dsMcap != null ? c.dsMcap : c.gMcap); }
-  function liqOf(c) { return c.gLiq != null ? c.gLiq : (c.jLiq != null ? c.jLiq : c.dsLiq); }
+  function liqOf(c) { return c.gLiq != null ? c.gLiq : (c.dsLiq != null ? c.dsLiq : c.jLiq); }
   function vol5Of(c) { return c.vol5 != null ? c.vol5 : c.jVol5; }
   function vol1hOf(c) { return c.vol1h != null ? c.vol1h : c.jVol1h; }
   function buys5Of(c) { return c.buys5 != null ? c.buys5 : c.jBuys5; }
